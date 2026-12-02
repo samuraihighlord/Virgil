@@ -19,7 +19,6 @@
   called from a contract (**unverified**), otherwise a clearly labelled **mock swap** priced at
   the reference price.
 - Liquidation when Backline Score < 1.0, computed with the **protocol oracle** price.
-- 
 - **Pool parameters:** max borrow (LTV) **75%**, liquidation threshold **80%**.
   Lowest score reachable by borrowing = 0.80 / 0.75 ≈ **1.067** (needed for scenario F).
 - **Deliberately naive test pool** (documented, not a bug):
@@ -32,7 +31,7 @@
 | Role | Source | Address / ID | Staleness limit |
 |------|--------|--------------|-----------------|
 | Protocol oracle (what the pool trusts) | **Pyth** (pull), via oracle adapter | Contract: `0xA2aa501b19aff244D90cc15a4Cf739D2725B5729`. HBAR/USD feed ID: `0x3728e591097635310e6341af53db8b7ee42da9b3a8d918f9463ce9cca886dfbd`. Exponent −8 | 60 s |
-| Witness 1 (required) | **Chainlink** HBAR/USD | `0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a`, 8 decimals (**confirm on data.chain.link**) | **TBD** = observed heartbeat + 10% (see below) |
+| Witness 1 (required) | **Chainlink** HBAR/USD | `0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a`, 8 decimals ((confirmed on-chain 2026-12-02: "HBAR / USD", 8 decimals) | **TBD** = observed heartbeat + 10% (see below) |
 |  Witness 2 (required) | **SaucerSwap V3 order book**, HBAR/USDC mid-price | Testnet Orderbook API base URL: `https://testnet-orderbook-api.saucerswap.finance` (unverified until first call) | 60 s |
 | Sanity backup (not a witness) | **Supra** push feed, HBAR_USD, pair ID 432 | `0x6Cd59830AAD978446e6cc7f6cc173aF7656Fb917` | 2 h |
 
@@ -83,6 +82,8 @@
 | Emergency | < 1.1 | Clearance allowed without VAR Review, up to per-action cap |
 | Goal conceded | < 1.0 | Liquidation |
 - Target after Clearance: **1.6** (above 1.5 so Virgil doesn't re-trigger on small moves).
+
+  
 - **Formulas** (all in 18-decimal integers, never floats; LT = 0.80, target T = 1.6):
 - Score = (collateral HBAR × pool price × LT) / debt. Debt = 0 → "no debt".
 - **Bench** amount (pool USD) = (T − score) × debt / LT → HBAR = that / **pool price**, rounded **up**.
@@ -143,7 +144,7 @@
 |------|--------------|
 | Loan status | Pool account data |
 | Transaction | Receipt = SUCCESS + mirror node |
-| Rescue worked | Re-read pool score ≈ 1.6 |
+| Rescue worked | Re-read pool score ≥ 1.55 (§5) |
 | Swap fair | Actual result vs quote, within slippage |
 | Funds / fees | Mirror node balances |
 | Token association | Mirror node token list |
@@ -215,13 +216,14 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - Bench allowed in SUSPICIOUS (approval or Emergency); Drop Deep only in REAL_DROP.
 - Drop Deep is one atomic pool function so Virgil never holds user funds.
 - State names in code: CALM, REAL_DROP, SUSPICIOUS, FROZEN.
-- - Pool: LTV 75%, liquidation threshold 80%; naive on stale prices; blocks liquidation at zero price.
+- Pool: LTV 75%, liquidation threshold 80%; naive on stale prices; blocks liquidation at zero price.
 - Scenario F: fake −5% switched on before borrowing to 1.09 in one transaction.
 - Caps measured at reference price; rescue confirmed at ≥ 1.55; fail-closed robustness (§16).
 
 **Open / TBD:**
 - [x] Pyth contract address + HBAR/USD feed ID.
-- [ ] Confirm the Chainlink address; measure the heartbeat and record it here.
+- [ ] Confirm the Chainlink address.
+- [ ] Measure the Chainlink heartbeat and record it here.
 - [x] SaucerSwap testnet Orderbook API base URL.
 - [ ] Check HBAR/USDC market depth; set the min-depth value.
 - [ ] Can the SaucerSwap order book be called from a contract? If not, use the mock swap in `guardianDeleverage`.
