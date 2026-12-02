@@ -1,0 +1,27 @@
+# --- Secrets (SPEC §14 "Leaked keys": never commit keys) ---
+.env
+.env.*
+!.env.example
+
+# --- Node.js dependencies (agent, dashboard, contracts) ---
+node_modules/
+
+# --- Hardhat build output (contracts) ---
+artifacts/
+cache/
+typechain-types/
+coverage/
+coverage.json
+
+# --- Build output ---
+dist/
+build/
+
+# --- Logs ---
+*.log
+npm-debug.log*
+
+# --- OS / editor files ---
+.DS_Store
+.vscode/
+.idea/
