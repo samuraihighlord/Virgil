@@ -48,8 +48,32 @@
   `NORMAL` (real Pyth) · `WRONG_PRICE` (shift by param %, e.g. −5%) · `ZERO` · `STALE` (timestamp aged by param seconds).
 - `isDemoMode()` → true if any fault mode is on; feeds `demoMode` in every Match Report.
 - Emits `ModeChanged` on every switch (public record of drills).
-- Pyth pull updates: Virgil calls Pyth's update function **directly** (not via the adapter)
-  before judging REAL_DROP and before any action. Refresh fails → FROZEN.
+- Pyth pull updates: Virgil calls Pyth's update function **directly** (not via the adapter).
+  Hermes (Pyth's update service) needs an API key; Virgil runs on a **free trial**, so refreshes
+  are rationed — see **Pyth refresh budget** below.
+
+**Pyth refresh budget (free trial; user-adjustable within limits):**
+| Setting | Default | Allowed range |
+|---------|---------|---------------|
+| Min time between refreshes | 60 s (= Pyth staleness limit; a refresh stays fresh 60 s) | 60 s – 10 min |
+| Daily refresh budget | 150 | 20 – 1000 (set to your plan's limit) |
+| Reserved for pre-action refreshes | last 30 of the budget | 10 – 50% of budget |
+| Back-off after Hermes 429 / error | 5 min, no Hermes calls | 1 – 30 min |
+| Audit refresh while CALM (optional) | off | off, or every 30 min – 6 h |
+
+- **Light check** (every check, **no Hermes call**): read loan + adapter price (free view) + witnesses.
+  Applies §4.1–4.2 (witnesses) and zero/negative protocol price (§4.5). Computes pool score
+  (on-chain price) and reference score. Gap and staleness are **not** judged here (the on-chain
+  price may simply be old because nobody refreshed it).
+- **Full check** (needs a refresh ≤ 60 s old; refreshes only if needed): all of §4.
+  Triggered when **pool score or reference score < 1.3**, **before any action**, or by the audit timer.
+- Under pressure (10 s checks), checks reuse the last refresh while it is ≤ 60 s old
+  → at most ~60 refreshes per hour of continuous pressure.
+- **Refresh unavailable** (budget used up, 429, Hermes down): **not an oracle fault**.
+  State = SUSPICIOUS (no Drop Deep; Bench only via VAR Review or Emergency, using the pool's
+  own on-chain price, which is what decides liquidation). Alert "Pyth refresh unavailable".
+- Refresh transaction sent but reverted, or price stale/zero **after** a successful refresh → FROZEN (§4.5).
+- Budget estimate: all six demo scenarios ≈ 30 refreshes; one full day CALM with audit off ≈ 0.
 
 ## 4. Price verification
 1. **Fresh witnesses:** Chainlink and SaucerSwap, each within its staleness limit and valid (> 0).
@@ -61,7 +85,8 @@
    - Gap ≤ 2% → prices agree.
    - 2% < gap ≤ 10% → SUSPICIOUS.
    - Gap > 10% → FROZEN.
-5. **FROZEN also if** protocol price is zero/negative/stale, or the Pyth refresh failed.
+5. **FROZEN also if** protocol price is zero/negative (any check), or stale / refresh transaction
+   reverted **in a full check** (§3). Refresh *unavailable* (budget, 429) → SUSPICIOUS, not FROZEN (§3).
 6. **Supra sanity check:** if Supra is within its 2 h limit and differs from the reference by
    > 10% → FROZEN. If Supra is unavailable, skip this check and log it.
 - All prices and amounts go through **one conversion function** (to 18-decimal fixed point)
@@ -95,10 +120,11 @@
 | State (code) | Brand | Condition | Allowed |
 |--------------|-------|-----------|---------|
 | `FROZEN` | Red Card | §4.4 gap > 10%, §4.5 or §4.6 | Nothing on-chain; alert. Exits only after **3 valid checks in a row** |
-| `SUSPICIOUS` | VAR Check | §4.1, §4.2 or gap 2–10% | No Drop Deep. Alert. If pool score < 1.3 → VAR Review for **Bench only**; if pool score < 1.1 → Bench allowed under Emergency override. If pool score ≥ 1.3 → alert only |
-| `REAL_DROP` | Under Pressure | Pool score < 1.3 + prices agree + fresh | Clearance (within Discipline Rules) |
-| `CALM` | Holding the Line | Pool score ≥ 1.3 + prices agree | Watch |
-- Priority: **FROZEN > SUSPICIOUS > REAL_DROP > CALM.** Price checks run on every check, whatever the score.
+| `SUSPICIOUS` | VAR Check | §4.1, §4.2, gap 2–10%, or Pyth refresh unavailable (§3) | No Drop Deep. Alert. If pool score < 1.3 → VAR Review for **Bench only**; if pool score < 1.1 → Bench allowed under Emergency override. If pool score ≥ 1.3 → alert only |
+| `REAL_DROP` | Under Pressure | Pool score < 1.3 + prices agree + fresh (**full check**) | Clearance (within Discipline Rules) |
+| `CALM` | Holding the Line | Pool and reference score ≥ 1.3 (light check), or ≥ 1.3 + prices agree (full check) | Watch |
+- Priority: **FROZEN > SUSPICIOUS > REAL_DROP > CALM.** A light check runs every time, whatever the score;
+  a full check runs when §3 triggers it. No action is ever taken on a light check alone.
 - Reason for Bench in SUSPICIOUS: the pool trusts Pyth, so a fake *low* price can still
   liquidate the user. Adding collateral sells nothing at the bad price, so it is safe; Drop Deep is not.
 
@@ -167,6 +193,8 @@
 ## 12. Demo scenarios (also tests)
 Demo loan: 400 HBAR collateral. Reserve ≥ 500 HBAR. Borrower ≥ 450 HBAR. Pool ≥ 20 mock USDC.
 Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
+Before each scenario, run `npm run pyth:update` once so the on-chain Pyth price is current
+(≈ 1 refresh per scenario + Virgil's own ≈ 3–4 → ≈ 30 for all six, within the §3 budget).
 
 | # | Setup | Expected |
 |---|-------|----------|
@@ -187,7 +215,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Pitfall | Fix |
 |---------|-----|
 | Can't make real oracles lie for the demo | Adapter DEMO mode, flagged in every log |
-| Pyth on-chain price goes stale (pull oracle) | Refresh before judging or acting; refresh fails → FROZEN |
+| Pyth on-chain price goes stale (pull oracle) | Full check refreshes before judging or acting; stale after refresh → FROZEN |
 | Checking Pyth against Pyth | Witnesses are Chainlink and SaucerSwap; Supra is a sanity backup |
 | Supra too slow to be a witness | Sanity backup only, 2 h limit (§4.6) |
 | Different feed speeds | Per-source staleness limits (measure Chainlink heartbeat) |
@@ -198,7 +226,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Virgil lacks permission for Drop Deep | Guardian role with atomic `guardianDeleverage` (§2) |
 | Fake low price liquidates user anyway | Bench allowed in SUSPICIOUS (§6) |
 | Hedera token association | Associate tokens with all wallets in setup |
-| Pyth key trial limits | Cache prices; fall back to FROZEN/SUSPICIOUS, never guess |
+| Pyth free-trial limits (Hermes 429) | Refresh budget, 60 s reuse, light checks need no Hermes, 5 min back-off; unavailable → SUSPICIOUS (§3) |
 | Double rescue | Confirm, re-read, 60 s cooldown |
 | Human silent in a crash | Emergency override < 1.1 |
 | LLM hallucinating actions | LLM writes text only |
@@ -239,6 +267,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - [ ] Check SaucerSwap testnet HBAR/USDC price tracks real HBAR (< 2% from Chainlink); if not, Virgil sits in SUSPICIOUS — decide fallback.
 - [ ] Fund reserve ≥ 500 HBAR, borrower ≥ 450 HBAR.
 - [ ] x402 on Hedera (optional, §17.1): unverified — check official docs before building.
+- [ ] Pyth free-trial limits: record the real per-minute/per-day limit from the Pyth Terminal and set the §3 budget to it.
 
 ## 16. Robustness — Virgil never stops protecting
 **Rule: fail closed.** Any error or unknown → **no on-chain action** + alert + Match Report. Never guess.
@@ -246,7 +275,8 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Failure | Virgil's response |
 |---------|-------------------|
 | Witness read fails / times out (10 s) | Treated as missing → SUSPICIOUS |
-| Pyth refresh, adapter or pool read fails | FROZEN |
+| Pyth refresh unavailable (budget, 429, Hermes down) | SUSPICIOUS + alert; back-off (§3) |
+| Pyth refresh tx reverts, adapter or pool read fails | FROZEN |
 | Price zero/negative, debt zero, any divide-by-zero | Guarded before maths; zero price → FROZEN, zero debt → CALM |
 | RPC rate limit (Hashio) | Retry with backoff; counts as failed read if still failing |
 | Transaction reverts | Log, alert, try next Clearance option (§7) |
@@ -270,7 +300,8 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 a threshold or a Discipline Rule.** If an extension fails, the rescue loop carries on untouched.
 - Run **after** each tick's loan checks, never before or in between; failures are logged and retried (§16).
 - **Pause when the agent wallet is below 20 HBAR** — rescue fees come first (§8).
-- Use the existing price checks; no extra on-chain transactions (one price-only read for §17.2).
+- Use the existing price checks; no extra on-chain transactions and **no Pyth refreshes**
+  (they never spend the §3 refresh budget). The referee feed only reports faults found in full checks.
 
 ### 17.1 Public referee feed
 - A **separate public HCS topic** (`PUBLIC_FEED_TOPIC_ID`) that any protocol, wallet or agent can follow.
