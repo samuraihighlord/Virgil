@@ -6,10 +6,14 @@
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
-    "deploy:hello": "hardhat run scripts/deploy-hello.js --network hederaTestnet"
+    "deploy:hello": "hardhat run scripts/deploy-hello.js --network hederaTestnet",
+    "deploy:adapter": "hardhat run scripts/deploy-oracle-adapter.js --network hederaTestnet",
+    "pyth:update": "hardhat run scripts/pyth-update.js --network hederaTestnet",
+    "adapter:mode": "hardhat run scripts/set-mode.js --network hederaTestnet"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^6.1.2",
+    "@pythnetwork/pyth-sdk-solidity": "^4.3.1",
     "dotenv": "^18.0.10",
     "hardhat": "^2.30.0"
   }

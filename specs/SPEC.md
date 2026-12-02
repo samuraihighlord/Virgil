@@ -207,6 +207,11 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Users set unsafe intervals | Enforced ranges + wake-up alarm |
 | 2% gap is a guess | Log real gaps on testnet; adjust and note the evidence in §15 |
 | Leaked keys | .env in .gitignore; .env.example only |
+| Demo drill broadcast as a real oracle fault | Drills never published to the referee feed (§17.1) |
+| Virgil's own data problem reported as an oracle fault | Referee feed publishes gap/broken-price events only, not missing or disagreeing witnesses (§17.1) |
+| Strangers post fake alerts to the public topic | Topic submit key: only Virgil can post |
+| Extensions slow down or starve rescues | Extensions run after loan checks, never block them, pause below 20 HBAR (§17) |
+| Inflated accuracy score | Drills excluded; sample size always shown (§17.2) |
 
 ## 15. Decisions and open questions
 **Decisions (v3):**
@@ -219,10 +224,12 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - Pool: LTV 75%, liquidation threshold 80%; naive on stale prices; blocks liquidation at zero price.
 - Scenario F: fake −5% switched on before borrowing to 1.09 in one transaction.
 - Caps measured at reference price; rescue confirmed at ≥ 1.55; fail-closed robustness (§16).
+- Extensions: public referee feed (§17.1) and public track record (§17.2) are read-only add-ons;
+  learning from VAR Reviews is out of scope.
 
 **Open / TBD:**
 - [x] Pyth contract address + HBAR/USD feed ID.
-- [ ] Confirm the Chainlink address.
+- [x] Confirm the Chainlink address.
 - [ ] Measure the Chainlink heartbeat and record it here.
 - [x] SaucerSwap testnet Orderbook API base URL.
 - [ ] Check HBAR/USDC market depth; set the min-depth value.
@@ -231,6 +238,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - [ ] Measured price gaps on testnet (evidence for the 2% threshold).
 - [ ] Check SaucerSwap testnet HBAR/USDC price tracks real HBAR (< 2% from Chainlink); if not, Virgil sits in SUSPICIOUS — decide fallback.
 - [ ] Fund reserve ≥ 500 HBAR, borrower ≥ 450 HBAR.
+- [ ] x402 on Hedera (optional, §17.1): unverified — check official docs before building.
 
 ## 16. Robustness — Virgil never stops protecting
 **Rule: fail closed.** Any error or unknown → **no on-chain action** + alert + Match Report. Never guess.
@@ -251,7 +259,46 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Process dies anyway (power, OS) | Process manager restarts it |
 
 - **Saved state** (on disk, written after every change): daily spend, cooldowns, pending reviews,
-  FROZEN valid-check counter, unconfirmed transactions, unsent HCS messages.
+  FROZEN valid-check counter, unconfirmed transactions, unsent HCS messages,
+  referee-feed state and pending track-record follow-ups (§17).
   On restart: load state, **re-read every loan before any action**.
 - **Startup is the only allowed exit:** invalid config or ranges (§9) → refuse to start with a clear message.
 - Drop Deep is atomic on-chain (§2), so no half-finished rescue can exist.
+
+## 17. Extensions (built after the must-haves)
+**Golden rule: extensions only read and publish. They never change a state, an action, an amount,
+a threshold or a Discipline Rule.** If an extension fails, the rescue loop carries on untouched.
+- Run **after** each tick's loan checks, never before or in between; failures are logged and retried (§16).
+- **Pause when the agent wallet is below 20 HBAR** — rescue fees come first (§8).
+- Use the existing price checks; no extra on-chain transactions (one price-only read for §17.2).
+
+### 17.1 Public referee feed
+- A **separate public HCS topic** (`PUBLIC_FEED_TOPIC_ID`) that any protocol, wallet or agent can follow.
+  **Submit key** on the topic: only Virgil can post.
+- **Feed state** (per oracle feed, not per wallet), from the §4 price checks only:
+  | Feed state | Condition |
+  |------------|-----------|
+  | `FAULT_SUSPECTED` | Witnesses fresh and agree (§4.1–4.2) and 2% < gap ≤ 10% |
+  | `FAULT_CONFIRMED` | Witnesses fresh and agree and gap > 10%, or protocol price zero/negative/stale **after** a successful refresh |
+  | `OK` | Gap ≤ 2%, after **3 valid checks in a row** (same rule as FROZEN exit, §6) |
+- **Not published** (Virgil's own data problems, not oracle faults): missing/stale witness,
+  witnesses disagreeing, Pyth refresh failed, RPC errors. These stay in the Match Report.
+- **Drills are never published** (`demoMode` = true → Match Report only).
+- **No wallet IDs.** One message **per feed state change** only, not per check.
+- Message (< 1024 bytes):
+  `{ "v":1, "type":"ALERT", "time":"ISO-8601", "feed":"HBAR/USD", "protocolOracle":"pyth",
+     "state":"FAULT_SUSPECTED", "gapPct":5.1, "prices":{"pyth":0,"chainlink":0,"saucerswap":0}, "since":"ISO-8601" }`
+- Optional: x402 paid access to alerts (**unverified on Hedera**, §15).
+
+### 17.2 Public track record
+- **10 min** after each published `FAULT_SUSPECTED`/`FAULT_CONFIRMED`, Virgil does one
+  price-only read (witnesses + adapter view; no transaction) and records a verdict:
+  | Verdict | Condition (r = reference at event, p = protocol price at event, r' = reference now) |
+  |---------|------|
+  | `CORRECT` | r' within 2% of r, and not within 2% of p — witnesses held; protocol was the outlier |
+  | `FALSE_ALARM` | r' within 2% of p, and not within 2% of r — protocol was right; witnesses lagged |
+  | `UNRESOLVED` | Both, neither, or data unavailable |
+- Verdict posted to the referee topic: `{ "v":1, "type":"VERDICT", "eventTime", "verdict", "gapPct" }`.
+- Dashboard: **"Call accuracy: X% (n = N)"** = CORRECT / (CORRECT + FALSE_ALARM). UNRESOLVED shown
+  separately. **Drills are never counted.** With n < 5, show "not enough data yet".
+- Verdicts never feed back into thresholds or rules (no self-tuning).
