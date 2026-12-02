@@ -11,3 +11,7 @@ Every AI contribution is logged below.
 | 2026-12-02 | `specs/SPEC.md` | Drafted spec v3 text from the author's research (oracle addresses, Supra as backup, SaucerSwap order book, HCS limit) plus the review fixes. The author pasted, edited, and committed it. |
 | 2026-12-02 | `specs/SPEC.md` | Checked the author's GitHub commits (file name, heading, header lines). No changes. |
 | 2026-12-02 | `.gitignore`, `.env.example`, `docs/AI_USAGE.md` | Created on the author's request: secret/build ignores, env variable template (names only, no values), this log. |
+| 2026-12-02 | `.env` (local, not committed) | Checked value formats only (never printed secrets); pointed to official sources for oracle addresses. The author filled all values. |
+| 2026-12-02 | `specs/SPEC.md` | Showed where oracle values go in §3/§15 and reviewed the author's GitHub edits (table and checkbox fixes). |
+| 2026-12-02 | (git) | On request: rebased and pushed; updated `origin` to the renamed repo URL. |
+| 2026-12-02 | `.env.example` | Added `HEDERA_JSON_RPC_URL` and `HEDERA_MIRROR_NODE_URL` (names only) on the author's request. |
