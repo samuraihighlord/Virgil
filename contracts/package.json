@@ -1,0 +1,16 @@
+{
+  "name": "virgil-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Virgil test lending pool + controllable test oracle (Hedera testnet)",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:hello": "hardhat run scripts/deploy-hello.js --network hederaTestnet"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^6.1.2",
+    "dotenv": "^18.0.10",
+    "hardhat": "^2.30.0"
+  }
+}
