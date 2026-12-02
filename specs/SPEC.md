@@ -19,6 +19,14 @@
   called from a contract (**unverified**), otherwise a clearly labelled **mock swap** priced at
   the reference price.
 - Liquidation when Backline Score < 1.0, computed with the **protocol oracle** price.
+- 
+- **Pool parameters:** max borrow (LTV) **75%**, liquidation threshold **80%**.
+  Lowest score reachable by borrowing = 0.80 / 0.75 ≈ **1.067** (needed for scenario F).
+- **Deliberately naive test pool** (documented, not a bug):
+  - Accepts **stale** prices; only Virgil checks freshness. Shows the problem Virgil solves.
+  - **Zero price:** pool **blocks liquidation only**; reads, deposits and repays keep working,
+    so a broken price can't wipe the test loan and Virgil can still read it.
+  - Debt = 0 → score reported as "no debt" (max value); Virgil treats it as CALM.
 
 ## 3. Oracles
 | Role | Source | Address / ID | Staleness limit |
@@ -35,12 +43,14 @@
 - **Supra** updates too slowly to be a 60 s witness. It does not count toward agreement; it only
   acts as the sanity check in §4.6. Virgil uses Supra's **push** feed, not the pull verifier.
 
-**Oracle adapter:**
-- Normal mode: passes the real Pyth price through.
-- **DEMO fault mode** (owner only, clearly labelled): wrong price (e.g. −5%), zero, or stale.
-  Reason: simulates real oracle failures safely for testing and the demo.
-- Pyth is a pull oracle: Virgil posts a fresh Pyth update on-chain **before judging
-  REAL_DROP and before any action**. If the refresh fails → FROZEN.
+**Oracle adapter (read-only wrapper around Pyth):**
+- `getPrice()` → (price in 18 decimals, timestamp, demoMode). Converts Pyth's price × 10^expo.
+- `setMode(mode, param)` — **owner only** (operator account, never Virgil's agent account):
+  `NORMAL` (real Pyth) · `WRONG_PRICE` (shift by param %, e.g. −5%) · `ZERO` · `STALE` (timestamp aged by param seconds).
+- `isDemoMode()` → true if any fault mode is on; feeds `demoMode` in every Match Report.
+- Emits `ModeChanged` on every switch (public record of drills).
+- Pyth pull updates: Virgil calls Pyth's update function **directly** (not via the adapter)
+  before judging REAL_DROP and before any action. Refresh fails → FROZEN.
 
 ## 4. Price verification
 1. **Fresh witnesses:** Chainlink and SaucerSwap, each within its staleness limit and valid (> 0).
@@ -73,6 +83,12 @@
 | Emergency | < 1.1 | Clearance allowed without VAR Review, up to per-action cap |
 | Goal conceded | < 1.0 | Liquidation |
 - Target after Clearance: **1.6** (above 1.5 so Virgil doesn't re-trigger on small moves).
+- **Formulas** (all in 18-decimal integers, never floats; LT = 0.80, target T = 1.6):
+- Score = (collateral HBAR × pool price × LT) / debt. Debt = 0 → "no debt".
+- **Bench** amount (pool USD) = (T − score) × debt / LT → HBAR = that / **pool price**, rounded **up**.
+- **Drop Deep** collateral to sell (USD) = (T − score) × debt / (T × (1 − slippage) − LT), rounded up.
+- **Caps are checked in USD at the reference price:** amount USD = HBAR amount × reference price.
+- Rescue confirmed if re-read score ≥ 1.55 (tolerance for price moves between quote and receipt).
 
 ## 6. States (technical names used in code and logs)
 | State (code) | Brand | Condition | Allowed |
@@ -90,9 +106,10 @@
 2. **Drop Deep** (REAL_DROP only): `guardianDeleverage`. Get a quote first; reduce the size
    or abort if expected slippage > the limit.
 3. **Alert user** if both fail.
-- Amount: only what's needed to bring the pool score to 1.6, within Discipline Rules.
-- After each action: wait for confirmation, then re-read the loan.
-- **60 s cooldown** between Clearances per wallet.
+- Amount: what's needed to reach 1.6 (formulas §5). If that exceeds **max per action**, do
+  max per action, confirm, re-read, wait the 60 s cooldown, repeat — until 1.6 or the **daily cap**.
+  Daily cap reached → stop and alert.
+- Bench fails (reserve too low, revert, timeout) → try Drop Deep (REAL_DROP only) → else alert.
 
 ## 8. Discipline Rules (user-adjustable, with defaults)
 | Rule | Default |
@@ -105,6 +122,8 @@
 | Max slippage (Drop Deep) | 1% |
 | Agent wallet low-fee alert | < 20 HBAR |
 - The **LLM never decides or sets amounts.** Rules decide; the LLM only writes the reason.
+- If a VAR Review is pending and the pool score falls below 1.1, the Emergency override applies
+  immediately (the pending review is closed as `TIMEOUT`, logged).
 
 ## 9. Check intervals (user-adjustable within limits)
 | Situation | Default | Allowed range |
@@ -145,14 +164,17 @@
 - `demoMode` marks drills honestly.
 
 ## 12. Demo scenarios (also tests)
+Demo loan: 400 HBAR collateral. Reserve ≥ 500 HBAR. Borrower ≥ 450 HBAR. Pool ≥ 20 mock USDC.
+Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
+
 | # | Setup | Expected |
 |---|-------|----------|
-| A | Real Pyth price; borrower borrows more until pool score < 1.3 | REAL_DROP → Bench → 1.6 → Match Report |
-| B | Start pool score ≈ 1.33; DEMO mode: Pyth −5% (pool score ≈ 1.26) | SUSPICIOUS → no Drop Deep → VAR Review for Bench |
-| C | DEMO mode: zero or stale Pyth price | FROZEN → no action → alert |
-| D | Bench empty + real pressure | Drop Deep within slippage (or labelled mock swap) |
-| E | Wake-up alarm: large real or simulated move during a CALM interval | Immediate full check |
-| F | DEMO mode: Pyth fake-low pushes pool score < 1.1 | SUSPICIOUS → Emergency override → Bench only → Match Report |
+| A | Real price; borrow until pool score ≈ 1.25 | REAL_DROP → Bench (~112 HBAR, AUTO) → ≥ 1.55 → Match Report |
+| B | Borrow to ≈ 1.33; then DEMO Pyth −5% (pool ≈ 1.26) | SUSPICIOUS → no Drop Deep → VAR Review for Bench (~106 HBAR) |
+| C | DEMO: zero or stale Pyth | FROZEN → no action → alert; pool blocks liquidation at zero |
+| D | Reserve empty; borrow to ≈ 1.25 | Bench fails → Drop Deep (~114 HBAR sold, ≤ 1% slippage) → ≥ 1.55 |
+| E | Wake-up alarm: ≥ 3% move during a CALM interval | Immediate full check |
+| F | DEMO Pyth −5% **first**; then borrow to ≈ 1.09 **in one transaction** | SUSPICIOUS → Emergency override → Bench only (~187 HBAR) → Match Report |
 
 ## 13. Out of scope
 - Virgil can't fix a protocol's oracle; it protects the user's loan.
@@ -193,6 +215,9 @@
 - Bench allowed in SUSPICIOUS (approval or Emergency); Drop Deep only in REAL_DROP.
 - Drop Deep is one atomic pool function so Virgil never holds user funds.
 - State names in code: CALM, REAL_DROP, SUSPICIOUS, FROZEN.
+- - Pool: LTV 75%, liquidation threshold 80%; naive on stale prices; blocks liquidation at zero price.
+- Scenario F: fake −5% switched on before borrowing to 1.09 in one transaction.
+- Caps measured at reference price; rescue confirmed at ≥ 1.55; fail-closed robustness (§16).
 
 **Open / TBD:**
 - [x] Pyth contract address + HBAR/USD feed ID.
@@ -202,3 +227,29 @@
 - [ ] Can the SaucerSwap order book be called from a contract? If not, use the mock swap in `guardianDeleverage`.
 - [ ] Supra > 10% → FROZEN may false-trigger in a real fast crash (its price can be 2 h old). Consider SUSPICIOUS instead.
 - [ ] Measured price gaps on testnet (evidence for the 2% threshold).
+- [ ] Check SaucerSwap testnet HBAR/USDC price tracks real HBAR (< 2% from Chainlink); if not, Virgil sits in SUSPICIOUS — decide fallback.
+- [ ] Fund reserve ≥ 500 HBAR, borrower ≥ 450 HBAR.
+
+## 16. Robustness — Virgil never stops protecting
+**Rule: fail closed.** Any error or unknown → **no on-chain action** + alert + Match Report. Never guess.
+
+| Failure | Virgil's response |
+|---------|-------------------|
+| Witness read fails / times out (10 s) | Treated as missing → SUSPICIOUS |
+| Pyth refresh, adapter or pool read fails | FROZEN |
+| Price zero/negative, debt zero, any divide-by-zero | Guarded before maths; zero price → FROZEN, zero debt → CALM |
+| RPC rate limit (Hashio) | Retry with backoff; counts as failed read if still failing |
+| Transaction reverts | Log, alert, try next Clearance option (§7) |
+| Receipt/mirror node not confirmed in time | Status UNKNOWN → no new action for that wallet until confirmed |
+| HCS write fails | Queue locally, retry with backoff; **never repeat an action because logging failed** |
+| LLM fails / times out | Fixed template reason (e.g. "State REAL_DROP: added 112 HBAR from reserve.") |
+| Agent wallet < 20 HBAR | Alert; skip actions that can't be paid |
+| One wallet's check throws | Isolated: logged, other wallets continue, retried next tick |
+| Unexpected error anywhere | Caught at loop level and by process-level handlers; loop continues |
+| Process dies anyway (power, OS) | Process manager restarts it |
+
+- **Saved state** (on disk, written after every change): daily spend, cooldowns, pending reviews,
+  FROZEN valid-check counter, unconfirmed transactions, unsent HCS messages.
+  On restart: load state, **re-read every loan before any action**.
+- **Startup is the only allowed exit:** invalid config or ranges (§9) → refuse to start with a clear message.
+- Drop Deep is atomic on-chain (§2), so no half-finished rescue can exist.
