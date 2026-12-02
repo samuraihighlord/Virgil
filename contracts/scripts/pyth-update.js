@@ -22,9 +22,15 @@ async function main() {
   const id = feedId();
   const pyth = new ethers.Contract(requireEnv("PYTH_CONTRACT_ADDRESS"), PYTH_ABI, (await ethers.getSigners())[0]);
 
-  // 1. Fetch signed update data from Pyth's Hermes service (public, no key).
-  const res = await fetch(`${HERMES_URL}?ids[]=${id}`);
-  if (!res.ok) throw new Error(`Hermes HTTP ${res.status}`);
+  // 1. Fetch signed update data from Pyth's Hermes service.
+  // Since the Pyth Core upgrade (Aug 2026) Hermes requires an API key sent as
+  // "Authorization: Bearer <key>" (docs.pyth.network → Getting Started).
+  // 401 = no key sent; 403 = key rejected.
+  const apiKey = requireEnv("PYTH_HERMES_API_KEY");
+  const res = await fetch(`${HERMES_URL}?ids[]=${id}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (!res.ok) throw new Error(`Hermes HTTP ${res.status} ${await res.text()}`);
   const body = await res.json();
   const updateData = body.binary.data.map((hex) => `0x${hex}`);
   const hermesPrice = body.parsed?.[0]?.price;
