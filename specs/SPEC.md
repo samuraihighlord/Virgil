@@ -1,4 +1,4 @@
-#Virgil – Spec 
+## Virgil 
 > Drafted with AI assistance (Claude); reviewed and edited by samuraihighlord.
 > Source of truth. Code must follow this file. 
 
