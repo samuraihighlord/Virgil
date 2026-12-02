@@ -1,0 +1,15 @@
+{
+  "name": "virgil-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Virgil: AI defender for crypto loans on Hedera (agent side)",
+  "type": "module",
+  "scripts": {
+    "heartbeat": "node scripts/chainlink-heartbeat.js",
+    "heartbeat:once": "node scripts/chainlink-heartbeat.js --once"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "ethers": "^6.17.0"
+  }
+}
