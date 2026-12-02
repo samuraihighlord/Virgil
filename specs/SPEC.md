@@ -1,6 +1,6 @@
-Virgil – Spec 
-> Drafted with AI assistance (Claude); reviewed and edited by [samuraihighlord].
-> Source of truth. Code must follow this file. Items marked **TBD** must be filled before the code that uses them ships.
+#Virgil – Spec 
+> Drafted with AI assistance (Claude); reviewed and edited by samuraihighlord.
+> Source of truth. Code must follow this file. 
 
 ## 1. Assets and network
 - Hedera **testnet only**. Collateral: **HBAR**. Debt: **USDC** (testnet or mock).
