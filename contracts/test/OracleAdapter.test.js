@@ -1,51 +1,46 @@
-// Local tests for OracleAdapter.sol using Pyth's official MockPyth (no network, no HBAR).
+// Local tests for OracleAdapter.sol using MockAggregator (no network, no HBAR).
 // Covers every mode in SPEC §3 and the demo numbers in SPEC §12.
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
-const { time } = require("@nomicfoundation/hardhat-network-helpers");
 
 // Mode enum order must match the contract.
 const Mode = { NORMAL: 0, WRONG_PRICE: 1, ZERO: 2, STALE: 3 };
-const FEED_ID = "0x3728e591097635310e6341af53db8b7ee42da9b3a8d918f9463ce9cca886dfbd"; // HBAR/USD
-const EXPO = -8;
 
-// $0.05 with Pyth's 8 decimals = 5_000_000; with 18 decimals = 0.05e18.
-const PYTH_PRICE = 5_000_000n;
+// $0.05 with Chainlink's 8 decimals = 5_000_000; with 18 decimals = 0.05e18.
+const FEED_DECIMALS = 8;
+const ANSWER = 5_000_000n;
 const PRICE_18 = ethers.parseUnits("0.05", 18);
+const UPDATED_AT = 1_796_250_000n; // fixed unix seconds for repeatable tests
 
 describe("OracleAdapter", function () {
-  // Deploy MockPyth + adapter, then push one price into MockPyth.
-  async function deploy(pythPrice = PYTH_PRICE) {
+  // Deploy a mock Chainlink feed + the adapter pointing at it.
+  async function deploy(answer = ANSWER, decimals = FEED_DECIMALS) {
     const [owner, stranger] = await ethers.getSigners();
-    // MockPyth(validTimePeriod seconds, fee per update in wei)
-    const pyth = await ethers.deployContract("MockPyth", [60, 1]);
-    const adapter = await ethers.deployContract("OracleAdapter", [await pyth.getAddress(), FEED_ID]);
-
-    const publishTime = await time.latest();
-    await pushPrice(pyth, pythPrice, publishTime);
-    return { pyth, adapter, owner, stranger, publishTime };
-  }
-
-  // Simulates Virgil posting a Pyth update (SPEC §3 pull model).
-  async function pushPrice(pyth, price, publishTime) {
-    const data = await pyth.createPriceFeedUpdateData(
-      FEED_ID, price, 1000, EXPO, price, 1000, publishTime, publishTime - 1
-    );
-    const fee = await pyth.getUpdateFee([data]);
-    await pyth.updatePriceFeeds([data], { value: fee });
+    const feed = await ethers.deployContract("MockAggregator", [decimals, answer, UPDATED_AT]);
+    const adapter = await ethers.deployContract("OracleAdapter", [await feed.getAddress()]);
+    return { feed, adapter, owner, stranger };
   }
 
   describe("NORMAL mode", function () {
     it("passes the real price through, converted to 18 decimals", async function () {
-      const { adapter, publishTime } = await deploy();
+      const { adapter } = await deploy();
       const [price, updatedAt, demo] = await adapter.getPrice();
       expect(price).to.equal(PRICE_18);
-      expect(updatedAt).to.equal(publishTime);
+      expect(updatedAt).to.equal(UPDATED_AT);
       expect(demo).to.equal(false);
       expect(await adapter.isDemoMode()).to.equal(false);
+      expect(await adapter.feedDecimals()).to.equal(FEED_DECIMALS);
     });
 
-    it("reports a zero/negative Pyth price as 0 instead of reverting", async function () {
+    it("follows new Chainlink rounds", async function () {
+      const { feed, adapter } = await deploy();
+      await feed.setRound(4_800_000n, UPDATED_AT + 600n); // $0.048, 10 min later
+      const [price, updatedAt] = await adapter.getPrice();
+      expect(price).to.equal(ethers.parseUnits("0.048", 18));
+      expect(updatedAt).to.equal(UPDATED_AT + 600n);
+    });
+
+    it("reports a zero/negative Chainlink answer as 0 instead of reverting", async function () {
       const { adapter } = await deploy(-5n);
       const [price] = await adapter.getPrice();
       expect(price).to.equal(0n);
@@ -62,20 +57,20 @@ describe("OracleAdapter", function () {
     });
 
     it("ZERO reports price 0 with a normal timestamp (scenario C)", async function () {
-      const { adapter, publishTime } = await deploy();
+      const { adapter } = await deploy();
       await adapter.setMode(Mode.ZERO, 0);
       const [price, updatedAt, demo] = await adapter.getPrice();
       expect(price).to.equal(0n);
-      expect(updatedAt).to.equal(publishTime);
+      expect(updatedAt).to.equal(UPDATED_AT);
       expect(demo).to.equal(true);
     });
 
     it("STALE keeps the price but ages the timestamp (scenario C)", async function () {
-      const { adapter, publishTime } = await deploy();
-      await adapter.setMode(Mode.STALE, 3600);
+      const { adapter } = await deploy();
+      await adapter.setMode(Mode.STALE, 7200);
       const [price, updatedAt] = await adapter.getPrice();
       expect(price).to.equal(PRICE_18);
-      expect(updatedAt).to.equal(BigInt(publishTime) - 3600n);
+      expect(updatedAt).to.equal(UPDATED_AT - 7200n);
     });
 
     it("STALE larger than the timestamp floors at 0 (no underflow)", async function () {
@@ -125,9 +120,16 @@ describe("OracleAdapter", function () {
       }
     });
 
-    it("rejects a zero Pyth address at deploy", async function () {
-      await expect(ethers.deployContract("OracleAdapter", [ethers.ZeroAddress, FEED_ID]))
-        .to.be.revertedWithCustomError(await ethers.getContractFactory("OracleAdapter"), "ZeroAddress");
+    it("rejects a zero feed address at deploy", async function () {
+      const factory = await ethers.getContractFactory("OracleAdapter");
+      await expect(factory.deploy(ethers.ZeroAddress)).to.be.revertedWithCustomError(factory, "ZeroAddress");
+    });
+
+    it("rejects a feed with more than 18 decimals", async function () {
+      const feed = await ethers.deployContract("MockAggregator", [19, ANSWER, UPDATED_AT]);
+      const factory = await ethers.getContractFactory("OracleAdapter");
+      await expect(factory.deploy(await feed.getAddress()))
+        .to.be.revertedWithCustomError(factory, "UnsupportedDecimals");
     });
   });
 });

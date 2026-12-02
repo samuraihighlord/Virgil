@@ -1,6 +1,6 @@
 // Switches the OracleAdapter DEMO mode on testnet (owner only, SPEC §3).
 // Run from /contracts, e.g.:
-//   MODE=WRONG_PRICE PARAM=-500 npm run adapter:mode   (Pyth −5%: scenarios B, F)
+//   MODE=WRONG_PRICE PARAM=-500 npm run adapter:mode   (Chainlink −5%: scenarios B, F)
 //   MODE=ZERO npm run adapter:mode                     (scenario C)
 //   MODE=STALE PARAM=3600 npm run adapter:mode         (scenario C, 1 h old)
 //   MODE=NORMAL npm run adapter:mode                   (end the drill)

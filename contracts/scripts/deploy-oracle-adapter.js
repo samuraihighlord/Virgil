@@ -1,27 +1,30 @@
-// Deploys OracleAdapter to Hedera testnet, pointing at the real Pyth contract (SPEC §3).
+// Deploys OracleAdapter to Hedera testnet, pointing at the real Chainlink HBAR/USD feed (SPEC §3).
 // Run from /contracts:  npm run deploy:adapter
 // Then copy the printed address into .env as ORACLE_ADAPTER_ADDRESS.
 const { ethers, network } = require("hardhat");
-const { requireEnv, feedId, requireTestnet } = require("./lib/env");
+const { requireEnv, requireTestnet } = require("./lib/env");
 
 async function main() {
   requireTestnet(network);
-  const pythAddress = requireEnv("PYTH_CONTRACT_ADDRESS");
-  const id = feedId();
+  const feedAddress = requireEnv("CHAINLINK_HBAR_USD_ADDRESS");
 
   const [deployer] = await ethers.getSigners();
   console.log(`Deployer (owner): ${deployer.address}`);
-  console.log(`Pyth: ${pythAddress}\nFeed: ${id}`);
+  console.log(`Chainlink feed:   ${feedAddress}`);
 
-  const adapter = await ethers.deployContract("OracleAdapter", [pythAddress, id]);
+  const adapter = await ethers.deployContract("OracleAdapter", [feedAddress]);
   await adapter.waitForDeployment(); // wait for receipt (SPEC §10)
   const address = await adapter.getAddress();
 
+  // Read back through the adapter to prove the whole path works.
+  const [price, updatedAt, demo] = await adapter.getPrice();
+  const age = Math.floor(Date.now() / 1000) - Number(updatedAt);
+
   console.log(`\nOracleAdapter deployed at: ${address}`);
   console.log(`HashScan: https://hashscan.io/testnet/contract/${address}`);
-  console.log(`Mode: ${await adapter.mode()} (0 = NORMAL)`);
+  console.log(`Feed decimals: ${await adapter.feedDecimals()}  Mode: ${await adapter.mode()} (0 = NORMAL)`);
+  console.log(`Price: $${ethers.formatUnits(price, 18)}  age: ${age}s  demoMode: ${demo}`);
   console.log(`\nAdd to .env:  ORACLE_ADAPTER_ADDRESS=${address}`);
-  console.log(`Then run:     npm run pyth:update   (posts a fresh Pyth price and reads it back)`);
 }
 
 main().catch((err) => {

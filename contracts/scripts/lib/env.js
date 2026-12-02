@@ -7,17 +7,11 @@ function requireEnv(name) {
   return value;
 }
 
-/** Pyth feed IDs are 32 bytes; accept them with or without the 0x prefix. */
-function feedId() {
-  const id = requireEnv("PYTH_HBAR_USD_FEED_ID");
-  return id.startsWith("0x") ? id : `0x${id}`;
-}
-
-/** Refuse to run anywhere except Hedera testnet (SPEC §1). */
+/** Refuse to run anywhere except Hedera testnet (SPEC §1: all transactions on testnet). */
 function requireTestnet(network) {
   if (network.name !== "hederaTestnet") {
     throw new Error(`Refusing to run on "${network.name}". Use --network hederaTestnet.`);
   }
 }
 
-module.exports = { requireEnv, feedId, requireTestnet };
+module.exports = { requireEnv, requireTestnet };
