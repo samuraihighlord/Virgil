@@ -24,7 +24,6 @@
 | Role | Source | Address / ID | Staleness limit |
 |------|--------|--------------|-----------------|
 | Protocol oracle (what the pool trusts) | **Pyth** (pull), via oracle adapter | Contract: `0xA2aa501b19aff244D90cc15a4Cf739D2725B5729`. HBAR/USD feed ID: `0x3728e591097635310e6341af53db8b7ee42da9b3a8d918f9463ce9cca886dfbd`. Exponent −8 | 60 s |
-
 | Witness 1 (required) | **Chainlink** HBAR/USD | `0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a`, 8 decimals (**confirm on data.chain.link**) | **TBD** = observed heartbeat + 10% (see below) |
 |  Witness 2 (required) | **SaucerSwap V3 order book**, HBAR/USDC mid-price | Testnet Orderbook API base URL: `https://testnet-orderbook-api.saucerswap.finance` (unverified until first call) | 60 s |
 | Sanity backup (not a witness) | **Supra** push feed, HBAR_USD, pair ID 432 | `0x6Cd59830AAD978446e6cc7f6cc173aF7656Fb917` | 2 h |
