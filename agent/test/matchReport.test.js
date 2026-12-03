@@ -75,4 +75,6 @@ test("template reasons cover every state in plain English", () => {
   assert.match(templateReason({ ...base, verdict: { ...rescue.verdict, state: "FROZEN", reasons: ["PROTOCOL_PRICE_ZERO"] } }), /Red Card.*PROTOCOL_PRICE_ZERO/);
   assert.match(templateReason({ ...base, verdict: { ...rescue.verdict, state: "CALM" } }), /Holding the Line/);
   assert.match(templateReason({ ...base, verdict: { ...rescue.verdict, state: "SUSPICIOUS", gapBps: 500n } }), /VAR Check.*5\.00%/);
+  // Live demo found this: reference unreadable is NOT "prices don't agree"
+  assert.match(templateReason({ ...base, verdict: { ...rescue.verdict, state: "SUSPICIOUS", gapBps: null } }), /reference price couldn't be read/);
 });

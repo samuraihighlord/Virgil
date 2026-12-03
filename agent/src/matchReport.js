@@ -41,6 +41,11 @@ export function templateReason(report) {
     case "FROZEN":
       return `Red Card: the protocol price looks broken (${v.reasons[0] ?? "unknown"}), so Virgil is taking no action.`;
     case "SUSPICIOUS":
+      if (v.gapBps === null || v.gapBps === undefined) {
+        // Not a disagreement: the reference price couldn't be read, so Virgil can't verify.
+        return `VAR Check: the market reference price couldn't be read, so Virgil can't verify prices; ` +
+          (report.decision?.decision === "NEEDS_REVIEW" ? "asking for a review before adding collateral." : `score ${score ?? "n/a"} is safe, so no action.`);
+      }
       return report.decision?.decision === "NEEDS_REVIEW"
         ? `VAR Check: prices don't agree (gap ${gap}), so Virgil asks for a review before adding collateral.`
         : `VAR Check: prices don't agree (gap ${gap}); score ${score ?? "n/a"} is safe, so no action.`;
