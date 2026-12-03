@@ -105,7 +105,9 @@ Every check, for each watched loan (SPEC §4–§9):
   can't sell during a DEMO drill or at price 0, and a rescue can't make the score worse.
 - **Drills are honest**: the adapter's fault modes are owner-only, emit `ModeChanged` on-chain,
   and set `demoMode: true` in every Match Report.
-- **The LLM never decides** anything (planned: it only writes the one-sentence reason).
+- **The LLM never decides** anything: Claude Haiku 5.5 only writes the one-sentence `reason`
+  after the decision, from the decision facts. A sentence with any number not in the facts is
+  rejected, and any failure falls back to a template (`reasonBy` in each Match Report says which).
 
 ---
 
@@ -184,7 +186,6 @@ cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 - Chainlink's freshness limit is an **interim 66 min** until the heartbeat measurement finishes (SPEC §3, §15).
 - The public mainnet relay sometimes times out on SaucerSwap reads; Virgil then fails safe into VAR Check.
 - Drop Deep uses a **labelled mock swap** (testnet SaucerSwap pools don't track the real price).
-- The Match Report reason is a template; the LLM reason is planned (template stays as fallback).
 - In the demo the operator and borrower are the same account; agent and reserve are separate.
 - Planned (SPEC §17–§18): public referee feed, track record, consent v2 in the pool, ENS identity, agent registry.
 
