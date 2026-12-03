@@ -40,7 +40,13 @@ export function templateReason(report) {
     const hbar = (Number(a.tinybars) / 1e8).toFixed(2);
     const what = a.kind === "BENCH" ? `added ${hbar} HBAR from the reserve` : `sold ${hbar} HBAR and repaid debt`;
     const after = num(a.scoreAfter, 2);
-    return `Prices agree (gap ${gap}) and the score was ${score}, so Virgil ${what}; score is now ${after ?? "unknown"}.`;
+    const tail = `; score is now ${after ?? "unknown"}.`;
+    if (v.state === "SUSPICIOUS") {
+      // Bench at a possibly-wrong price: only with the human's approval or the Emergency override.
+      const who = report.approvalUsed ? "you approved, so" : "the score fell below 1.1 (Emergency), so";
+      return `Prices don't agree (gap ${gap}) and the score was ${score}; ${who} Virgil ${what} (no selling at a suspect price)${tail}`;
+    }
+    return `Prices agree (gap ${gap}) and the score was ${score}, so Virgil ${what}${tail}`;
   }
   switch (v.state) {
     case "FROZEN":
