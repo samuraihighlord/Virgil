@@ -22,6 +22,7 @@ tamper-proof log on Hedera Consensus Service (HCS) — the **Match Report**.
 | **Scenario B — fake price caught**: Chainlink drilled −5%, Virgil refused to sell, asked for approval, acted only after the human clicked Approve | [tx 0x600d840f…](https://hashscan.io/testnet/transaction/0x600d840f5f4731ebc72f73dd2aa38611185c6d18feeed3b856999e051b37d3d8) · Match Reports #5–#7 |
 | **Scenario C — Red Card**: zero price, then a 3-hour-stale price; Virgil froze itself, took no action, and recovered only after 3 valid checks | Match Reports #8–#11 |
 | **Scenario F — Emergency override**: drill −5% then borrow to 1.09; Virgil noticed within ~10 s and added 381 HBAR without asking (`AUTO_EMERGENCY`), still never selling at the suspect price | [tx 0x8a7af2be…](https://hashscan.io/testnet/transaction/0x8a7af2be385d71074de26448a54916fe03810a0ac5f2a5b7be97b9b888cd3fd9) · Match Reports #12–#13 |
+| **Bench rescue (current design)**: loan fell to 1.25; the loan glance noticed within ~10 s and Virgil moved exactly 112 HBAR from the borrower's own prepaid **Bench** into collateral → 1.60, automatically (prices agreed within 0.1%) | [tx 0x7cf0bef2…](https://hashscan.io/testnet/transaction/0x7cf0bef27baef7f5aa455a1be559b7838961004238de1517306235cb92d96448) · Match Report #14 |
 | First (manual) rescue, 1.25 → 1.60 | [tx 0xbb27906c…](https://hashscan.io/testnet/transaction/0xbb27906cce6ee86c0c4b591079aaaa65df17484c9a8c0234ae0432b332579352) |
 
 | Contract (testnet) | Address |
