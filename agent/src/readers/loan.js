@@ -6,6 +6,7 @@ import { safeRead } from "./result.js";
 
 export const POOL_ABI = [
   "function getAccountData(address user) view returns (uint256 collateralTinybars, uint256 collateralUsd, uint256 debtUsdc, uint256 healthFactor, uint256 availableBorrowUsdc, uint256 price, uint256 priceUpdatedAt, bool demoMode)",
+  "function bench(address user) view returns (uint256)", // the borrower's prepaid Bench (tinybars)
 ];
 
 /**
@@ -16,7 +17,7 @@ export const POOL_ABI = [
  *          All amounts are BigInt in the pool's units (tinybars 8, USD 18, USDC 6, score 18).
  */
 export async function readLoan(pool, user) {
-  const d = await pool.getAccountData(user);
+  const [d, benchTinybars] = await Promise.all([pool.getAccountData(user), pool.bench(user)]);
   return {
     ok: true,
     user,
@@ -28,6 +29,7 @@ export async function readLoan(pool, user) {
     poolPrice: d.price,           // the price the pool used for this score
     poolPriceUpdatedAt: d.priceUpdatedAt,
     demoMode: d.demoMode,
+    benchTinybars,                // prepaid rescue buffer (not collateral)
     error: null,
   };
 }

@@ -2,19 +2,23 @@
 //   1. top up collateral to --collateral HBAR (default 400)
 //   2. approve Virgil's agent address as guardian (for Drop Deep)
 //   3. borrow mUSDC until the pool score ≈ --score (default 1.25 = scenario A)
-// Run from /agent:  npm run setup:loan -- --score 1.25 [--collateral 400]
+//   4. top up the borrower's Bench to --bench HBAR (default: the recommended 0.75 × debt, SPEC §2)
+// Run from /agent:  npm run setup:loan -- --score 1.25 [--collateral 400] [--bench 200]
 // Costs testnet HBAR (the collateral stays in YOUR loan; you can withdraw it later).
 
 import { ethers } from "ethers";
 import { loadConfig, loadKeys } from "../src/config.js";
 import { createReaders, readLoanFor } from "../src/readers/index.js";
 import { format18 } from "../src/units.js";
+import { benchRecommendedTinybars } from "../src/planner.js";
 
 const POOL_ABI = [
   "function deposit() payable",
   "function borrow(uint256 usdcAmount)",
   "function setGuardian(address guardian)",
   "function guardianOf(address) view returns (address)",
+  "function benchDeposit() payable",
+  "function bench(address) view returns (uint256)",
 ];
 const WEIBAR_PER_TINYBAR = 10n ** 10n;
 
@@ -36,7 +40,8 @@ const agentAddress = new ethers.Wallet(keys.agent).address;
 const pool = new ethers.Contract(config.poolAddress, POOL_ABI, borrower);
 
 const show = (l) => console.log(`  collateral ${format18(l.collateralTinybars * WEIBAR_PER_TINYBAR, 2)} HBAR · debt ` +
-  `${format18(l.debtUsdc * 10n ** 12n, 6)} mUSDC · score ${l.healthFactor === ethers.MaxUint256 ? "max" : format18(l.healthFactor, 4)}`);
+  `${format18(l.debtUsdc * 10n ** 12n, 6)} mUSDC · score ${l.healthFactor === ethers.MaxUint256 ? "max" : format18(l.healthFactor, 4)}` +
+  ` · Bench ${format18((l.benchTinybars ?? 0n) * WEIBAR_PER_TINYBAR, 2)} HBAR`);
 
 let loan = await readLoanFor(readers, borrower.address);
 if (!loan.ok) throw new Error(`Can't read loan: ${loan.error}`);
@@ -66,6 +71,18 @@ if (borrowUsdc <= 0n) {
 } else {
   console.log(`Borrowing ${ethers.formatUnits(borrowUsdc, 6)} mUSDC…`);
   await (await pool.borrow(borrowUsdc)).wait();
+}
+
+// 4. Bench: the borrower's prepaid rescue buffer (not collateral; withdrawable any time)
+loan = await readLoanFor(readers, borrower.address);
+const benchArg = arg("bench");
+const benchTarget = benchArg !== undefined
+  ? ethers.parseUnits(benchArg, 8)
+  : ((benchRecommendedTinybars(loan, loan.poolPrice, config.rescue) + 10n ** 8n - 1n) / 10n ** 8n) * 10n ** 8n; // whole HBAR
+if (loan.benchTinybars < benchTarget) {
+  const add = benchTarget - loan.benchTinybars;
+  console.log(`Topping up Bench by ${ethers.formatUnits(add, 8)} HBAR (target ${ethers.formatUnits(benchTarget, 8)}${benchArg ? "" : " = 0.75 × debt"})…`);
+  await (await pool.benchDeposit({ value: add * WEIBAR_PER_TINYBAR })).wait();
 }
 
 loan = await readLoanFor(readers, borrower.address);

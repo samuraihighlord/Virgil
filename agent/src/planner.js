@@ -42,6 +42,15 @@ export function benchTinybars({ collateralTinybars, debtUsdc }, poolPrice, rescu
 }
 
 /**
+ * Recommended Bench size (SPEC §2): ≥ 0.75 × debt in USD, as HBAR at `price` (rounded up).
+ * = (1.6 − 1.0) × debt / 0.80 → one full rescue from the edge of liquidation.
+ */
+export function benchRecommendedTinybars({ debtUsdc }, price, rescue) {
+  if (debtUsdc === 0n || price <= 0n) return 0n;
+  return usdToTinybarsCeil((rescue.benchSizeBps * debtUsdc * 10n ** 12n) / 10_000n, price);
+}
+
+/**
  * Drop Deep: HBAR to SELL (and repay with the proceeds) so the score reaches the target.
  * Solve (C − S)·LT / (D − S·(1 − s)) = T  for S (USD):
  *   S = (T·D − LT·C) / (T·(1 − s) − LT)

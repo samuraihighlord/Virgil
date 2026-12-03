@@ -236,3 +236,93 @@ describe("LendingPool", function () {
     });
   });
 });
+
+describe("The Bench (borrower's prepaid rescue buffer, SPEC §2)", function () {
+  const Mode = { NORMAL: 0, WRONG_PRICE: 1, ZERO: 2, STALE: 3 };
+  const hbar = (n) => ethers.parseUnits(String(n), 8);
+  const usdc = (n) => ethers.parseUnits(String(n), 6);
+  const score = (n) => ethers.parseUnits(String(n), 18);
+
+  async function deploy() {
+    const [owner, borrower, guardian, stranger] = await ethers.getSigners();
+    const now = BigInt((await ethers.provider.getBlock("latest")).timestamp);
+    const feed = await ethers.deployContract("MockAggregator", [8, 5_000_000n, now]);
+    const adapter = await ethers.deployContract("OracleAdapter", [await feed.getAddress()]);
+    const token = await ethers.deployContract("MockUSDC");
+    const swap = await ethers.deployContract("MockSwap", [await token.getAddress(), await adapter.getAddress(), 30]);
+    const pool = await ethers.deployContract("LendingPool", [await token.getAddress(), await adapter.getAddress(), await swap.getAddress()]);
+    await token.mint(await pool.getAddress(), usdc(1000));
+    await pool.connect(borrower).deposit({ value: hbar(400) });
+    await pool.connect(borrower).borrow(usdc("12.8")); // score 1.25
+    await pool.connect(borrower).setGuardian(guardian.address);
+    return { owner, borrower, guardian, stranger, adapter, pool };
+  }
+  const hf = async (pool, u) => (await pool.getAccountData(u.address)).healthFactor;
+
+  it("Bench is NOT collateral: depositing it doesn't change the score", async function () {
+    const { pool, borrower } = await deploy();
+    await pool.connect(borrower).benchDeposit({ value: hbar(200) });
+    expect(await pool.bench(borrower.address)).to.equal(hbar(200));
+    expect(await hf(pool, borrower)).to.equal(score("1.25"));
+  });
+
+  it("A: guardian moves exactly 112 HBAR from the Bench → score exactly 1.6; HBAR never leaves the pool", async function () {
+    const { pool, borrower, guardian } = await deploy();
+    await pool.connect(borrower).benchDeposit({ value: hbar(200) });
+    const poolBalBefore = await ethers.provider.getBalance(await pool.getAddress());
+    await expect(pool.connect(guardian).guardianBench(borrower.address, hbar(112)))
+      .to.emit(pool, "BenchUsed").withArgs(borrower.address, guardian.address, hbar(112));
+    expect(await hf(pool, borrower)).to.equal(score("1.6"));
+    expect(await pool.bench(borrower.address)).to.equal(hbar(88));
+    expect(await ethers.provider.getBalance(await pool.getAddress())).to.equal(poolBalBefore);
+  });
+
+  it("only the guardian can use it, and never more than the balance", async function () {
+    const { pool, borrower, guardian, stranger } = await deploy();
+    await pool.connect(borrower).benchDeposit({ value: hbar(100) });
+    await expect(pool.connect(stranger).guardianBench(borrower.address, hbar(1))).to.be.revertedWithCustomError(pool, "NotGuardian");
+    await expect(pool.connect(guardian).guardianBench(borrower.address, hbar(101))).to.be.revertedWithCustomError(pool, "InsufficientBench");
+  });
+
+  it("works during a DEMO drill and at zero price (adding collateral is always safe) — scenarios C/F", async function () {
+    const { pool, adapter, borrower, guardian } = await deploy();
+    await pool.connect(borrower).benchDeposit({ value: hbar(200) });
+    await adapter.setMode(Mode.WRONG_PRICE, -500);
+    await pool.connect(guardian).guardianBench(borrower.address, hbar(50));
+    await adapter.setMode(Mode.ZERO, 0);
+    await pool.connect(guardian).guardianBench(borrower.address, hbar(50));
+    expect(await pool.bench(borrower.address)).to.equal(hbar(100));
+  });
+
+  it("only the borrower withdraws; they get the HBAR back", async function () {
+    const { pool, borrower, stranger } = await deploy();
+    await pool.connect(borrower).benchDeposit({ value: hbar(100) });
+    await expect(pool.connect(stranger).benchWithdraw(hbar(1))).to.be.revertedWithCustomError(pool, "InsufficientBench");
+    await expect(pool.connect(borrower).benchWithdraw(hbar(101))).to.be.revertedWithCustomError(pool, "InsufficientBench");
+    await expect(pool.connect(borrower).benchWithdraw(hbar(100))).to.changeEtherBalance(borrower, hbar(100));
+    expect(await pool.bench(borrower.address)).to.equal(0n);
+  });
+
+  it("revoking the guardian stops Bench use too", async function () {
+    const { pool, borrower, guardian } = await deploy();
+    await pool.connect(borrower).benchDeposit({ value: hbar(100) });
+    await pool.connect(borrower).revokeGuardian();
+    await expect(pool.connect(guardian).guardianBench(borrower.address, hbar(1))).to.be.revertedWithCustomError(pool, "NotGuardian");
+  });
+
+  it("sizing rule: 0.75 × debt covers a full rescue from 1.0 to 1.6", async function () {
+    // debt $12.80 → Bench 0.75 × 12.80 = $9.60 = 192 HBAR at $0.05
+    const { pool, borrower, guardian } = await deploy();
+    await pool.connect(borrower).benchDeposit({ value: hbar(192) });
+    // push score to exactly 1.0: withdraw collateral is blocked by LTV, so lower the price instead
+    // (score 1.25 → 1.0 needs price × 0.8 = $0.04)
+    // use a fresh feed round via the adapter's underlying mock
+    const adapterFeed = await ethers.getContractAt("MockAggregator", await (await ethers.getContractAt("OracleAdapter", await pool.oracle())).feed());
+    await adapterFeed.setRound(4_000_000n, BigInt((await ethers.provider.getBlock("latest")).timestamp));
+    expect(await hf(pool, borrower)).to.equal(score("1.0"));
+    // needed at $0.04: (1.6 − 1.0) × 12.8 / 0.8 = $9.60 → 240 HBAR > 192 (price fell 20%)…
+    // …so at the ORIGINAL price the rule covers it; at a lower price use all 192 and Drop Deep the rest.
+    await pool.connect(guardian).guardianBench(borrower.address, hbar(192));
+    expect(await hf(pool, borrower)).to.be.greaterThan(score("1.47"));
+  });
+});

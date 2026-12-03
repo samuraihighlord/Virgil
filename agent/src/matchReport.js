@@ -38,7 +38,7 @@ export function templateReason(report) {
   const a = report.action;
   if (a?.sent) {
     const hbar = (Number(a.tinybars) / 1e8).toFixed(2);
-    const what = a.kind === "BENCH" ? `added ${hbar} HBAR from the reserve` : `sold ${hbar} HBAR and repaid debt`;
+    const what = a.kind === "BENCH" ? `added ${hbar} HBAR from your Bench` : `sold ${hbar} HBAR and repaid debt`;
     const after = num(a.scoreAfter, 2);
     const tail = `; score is now ${after ?? "unknown"}.`;
     if (v.state === "SUSPICIOUS") {

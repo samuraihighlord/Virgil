@@ -7,7 +7,7 @@
 import { ethers } from "ethers";
 import { readAll, readLoanFor } from "./readers/index.js";
 import { judge, ALLOWED } from "./judge.js";
-import { benchTinybars, dropDeepTinybars, tinybarsToUsd, usdToTinybarsFloor, capPrice, checkQuote } from "./planner.js";
+import { benchTinybars, benchRecommendedTinybars, dropDeepTinybars, tinybarsToUsd, usdToTinybarsFloor, capPrice, checkQuote } from "./planner.js";
 import { checkRules, DECISION } from "./guardrails.js";
 import { walletState, recordAction, saveState } from "./state.js";
 import { confirmOnMirror } from "./mirror.js";
@@ -21,7 +21,7 @@ export const DEFAULT_DECISIONS_DIR = path.resolve(path.dirname(fileURLToPath(imp
 const WEIBAR_PER_TINYBAR = 10n ** 10n; // JSON-RPC value (18 dec) vs EVM msg.value (8 dec), SPEC §2
 
 export const POOL_WRITE_ABI = [
-  "function depositFor(address user) payable",
+  "function guardianBench(address user, uint256 tinybars)",
   "function guardianDeleverage(address user, uint256 tinybarsToSell, uint256 minUsdcRepaid)",
 ];
 export const SWAP_ABI = [
@@ -32,11 +32,8 @@ export const SWAP_ABI = [
 /** Build signers + write contracts once. Keys never leave this process except as signatures. */
 export function createActors(readers, keys, config) {
   const agent = new ethers.Wallet(keys.agent, readers.testnet);
-  const reserve = new ethers.Wallet(keys.reserve, readers.testnet);
   return {
     agent,
-    reserve,
-    poolAsReserve: new ethers.Contract(config.poolAddress, POOL_WRITE_ABI, reserve),
     poolAsAgent: new ethers.Contract(config.poolAddress, POOL_WRITE_ABI, agent),
     swap: new ethers.Contract(config.swapAddress, SWAP_ABI, readers.testnet),
   };
@@ -143,27 +140,28 @@ export async function clearanceTick(ctx, user) {
     if (d.approvalId && wallet.review?.id === d.approvalId) { wallet.review.status = REVIEW.USED; report.approvalUsed = true; }
   };
 
-  // 2. The Bench (allowed in every non-NONE state).
+  // 2. The Bench — the borrower's own prepaid buffer in the pool (SPEC §2, §7). Allowed in every
+  //    non-NONE state (it sells nothing). Amount = smallest of: needed for 1.6, the Bench balance,
+  //    and the Discipline Rules caps (decide()).
   const benchNeed = benchTinybars(loan, poolPrice, config.rescue);
-  const bench = decide(benchNeed);
-  report.plan = { benchTinybars: benchNeed, poolPrice, priceForCaps };
-  report.decision = bench;
-  if (bench.decision !== DECISION.EXECUTE) return needsReviewOrBlocked(report, bench, "BENCH");
+  const benchBalance = loan.benchTinybars ?? 0n;
+  const benchUse = benchNeed < benchBalance ? benchNeed : benchBalance;
+  report.plan = { benchTinybars: benchNeed, benchBalance, benchRecommended: benchRecommendedTinybars(loan, poolPrice, config.rescue), poolPrice, priceForCaps };
 
-  const reserveBalance = await balanceTinybars(readers.testnet, actors.reserve.address).catch(() => 0n);
-  const benchAffordable = reserveBalance >= bench.tinybars + rules.benchFeeMarginTinybars;
-  report.plan.reserveBalance = reserveBalance;
-
-  if (benchAffordable) {
+  if (benchUse > 0n) {
+    const bench = decide(benchUse);
+    report.decision = bench;
+    if (bench.decision !== DECISION.EXECUTE) return needsReviewOrBlocked(report, bench, "BENCH");
+    if (benchUse < benchNeed) report.alerts.push("BENCH_LOW_TOP_UP"); // partial now; next step after cooldown
     if (!execute) { report.action = { kind: "BENCH", tinybars: bench.tinybars, usd: bench.amountUsd, sent: false }; return report; }
     const r = await sendAndConfirm(
-      () => actors.poolAsReserve.depositFor(user, { value: bench.tinybars * WEIBAR_PER_TINYBAR }),
+      () => actors.poolAsAgent.guardianBench(user, bench.tinybars), // moves Bench → collateral; never leaves the pool
       config.mirrorUrl, config.spec.mirrorConfirmTimeoutMs,
     );
     if (r.ok) { useApproval(bench); return finish(ctx, report, wallet, { kind: "BENCH", tinybars: bench.tinybars, usd: bench.amountUsd, ...r }, user); }
     report.alerts.push(`BENCH_FAILED: ${r.error}`);
   } else {
-    report.alerts.push("BENCH_RESERVE_TOO_LOW");
+    report.alerts.push("BENCH_EMPTY_TOP_UP");
   }
 
   // 3. Drop Deep — only in REAL_DROP (never at a possibly-fake price, SPEC §6).

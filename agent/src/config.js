@@ -40,6 +40,7 @@ export const SPEC = Object.freeze({
 // ── Rescue maths (SPEC §2, §5) ──────────────────────────────────────────
 export const RESCUE = Object.freeze({
   targetScoreBps: 16_000n,  // target 1.6 after Clearance
+  benchSizeBps: 7_500n,     // recommended Bench ≥ 0.75 × debt (SPEC §2): one rescue from 1.0 to 1.6
   confirmScoreBps: 15_500n, // rescue confirmed if re-read score ≥ 1.55
   ltBps: 8_000n,            // liquidation threshold 80%
 });
@@ -54,7 +55,6 @@ export const RULES = Object.freeze({
   cooldownSec: 60,             // between Clearances per wallet (§7)
   maxSlippageBps: 100n,        // Drop Deep: 1%
   lowFeeTinybars: 20n * 10n ** 8n, // agent wallet alert below 20 HBAR
-  benchFeeMarginTinybars: 2n * 10n ** 8n, // reserve must keep 2 HBAR for its own fees
 });
 
 // ── Check intervals (SPEC §9) — defaults and allowed ranges, in seconds ──
@@ -129,7 +129,6 @@ export function loadKeys(env = process.env) {
     agentAccountId: required(env, "AGENT_ACCOUNT_ID", /^0\.0\.\d+$/), // signs HCS messages (native Hedera)
     borrower: withPrefix(required(env, "BORROWER_PRIVATE_KEY", KEY)),
     agent: withPrefix(required(env, "AGENT_PRIVATE_KEY", KEY)),     // guardian (Drop Deep)
-    reserve: withPrefix(required(env, "RESERVE_PRIVATE_KEY", KEY)), // The Bench
     operator: withPrefix(required(env, "HEDERA_OPERATOR_KEY", KEY)), // owns the OracleAdapter (DEMO drills)
   });
 }

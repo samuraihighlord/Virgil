@@ -31,7 +31,7 @@ test("rescue message has every SPEC §11 field with readable numbers", () => {
   assert.equal(m.approval, "AUTO");
   assert.equal(m.tx, rescue.action.txHash);
   assert.equal(m.demoMode, false);
-  assert.match(m.reason, /added 112\.00 HBAR from the reserve; score is now 1\.6/);
+  assert.match(m.reason, /added 112\.00 HBAR from your Bench; score is now 1\.6/);
   assert.equal(m.time, "2026-12-03T11:59:29.000Z");
 });
 

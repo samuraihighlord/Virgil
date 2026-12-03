@@ -46,6 +46,10 @@ contract LendingPool is ReentrancyGuard {
     mapping(address => uint256) public collateral; // tinybars
     mapping(address => uint256) public debt;       // USDC, 6 decimals
     mapping(address => address) public guardianOf; // borrower → approved guardian (Virgil)
+    /// @notice The Bench: each borrower's prepaid rescue buffer (tinybars). NOT collateral — it
+    ///         doesn't count in the score. Only the borrower can withdraw it; only their guardian
+    ///         can move it into their collateral (SPEC §2, §7).
+    mapping(address => uint256) public bench;
 
     // ── Events (Virgil and the dashboard read these) ──────────────────────
     event Deposited(address indexed user, address indexed from, uint256 tinybars);
@@ -53,11 +57,15 @@ contract LendingPool is ReentrancyGuard {
     event Borrowed(address indexed user, uint256 usdcAmount);
     event Repaid(address indexed user, address indexed from, uint256 usdcAmount);
     event GuardianSet(address indexed user, address indexed guardian);
+    event BenchDeposited(address indexed user, uint256 tinybars);
+    event BenchWithdrawn(address indexed user, uint256 tinybars);
+    event BenchUsed(address indexed user, address indexed guardian, uint256 tinybars);
     event Deleveraged(address indexed user, address indexed guardian, uint256 tinybarsSold, uint256 usdcRepaid, uint256 usdcRefunded);
     event Liquidated(address indexed user, address indexed liquidator, uint256 debtRepaid, uint256 tinybarsSeized);
 
     // ── Errors ───────────────────────────────────────────────────────────
     error ZeroAmount();
+    error InsufficientBench();
     error ZeroAddress();
     error ZeroPrice();
     error ExceedsBorrowLimit();
@@ -142,6 +150,39 @@ contract LendingPool is ReentrancyGuard {
     function revokeGuardian() external {
         guardianOf[msg.sender] = address(0);
         emit GuardianSet(msg.sender, address(0));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // The Bench: borrower's prepaid rescue buffer (SPEC §2, §7)
+    // ═════════════════════════════════════════════════════════════════════
+
+    /// @notice Set HBAR aside in your Bench for Virgil's rescues. Not collateral until used.
+    function benchDeposit() external payable nonReentrant {
+        if (msg.value == 0) revert ZeroAmount();
+        bench[msg.sender] += msg.value; // tinybars on Hedera
+        emit BenchDeposited(msg.sender, msg.value);
+    }
+
+    /// @notice Take HBAR back out of your Bench, any time.
+    function benchWithdraw(uint256 tinybars) external nonReentrant {
+        if (tinybars == 0) revert ZeroAmount();
+        if (tinybars > bench[msg.sender]) revert InsufficientBench();
+        bench[msg.sender] -= tinybars;
+        _sendHbar(payable(msg.sender), tinybars);
+        emit BenchWithdrawn(msg.sender, tinybars);
+    }
+
+    /// @notice The Bench rescue: move `tinybars` from `user`'s Bench into `user`'s collateral.
+    ///         Guardian only. The HBAR never leaves the pool. Allowed in every state (including
+    ///         DEMO drills and a zero price): adding collateral sells nothing, so it can't be
+    ///         exploited by a bad price, and it can only raise the score.
+    function guardianBench(address user, uint256 tinybars) external nonReentrant {
+        if (msg.sender != guardianOf[user] || msg.sender == address(0)) revert NotGuardian();
+        if (tinybars == 0) revert ZeroAmount();
+        if (tinybars > bench[user]) revert InsufficientBench();
+        bench[user] -= tinybars;
+        collateral[user] += tinybars;
+        emit BenchUsed(user, msg.sender, tinybars);
     }
 
     // ═════════════════════════════════════════════════════════════════════

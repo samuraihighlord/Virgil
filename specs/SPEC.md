@@ -11,8 +11,16 @@
 ## 2. Test lending pool (/contracts)
 - Same functions as Aave/Bonzo: deposit, borrow, repay, withdraw, get account data.
   Reason: Virgil's adapter can later point at Bonzo with minimal change.
-- **The Bench = `depositFor(user)`** (Aave "onBehalfOf"): anyone may add HBAR to anyone's loan,
-  since it can only help. Virgil's **reserve wallet** calls it (SPEC §7).
+- **The Bench = the borrower's own prepaid rescue buffer, held in the pool** (decision 2026-12-03):
+  - `benchDeposit()` (payable): the borrower sets HBAR aside for rescues. It is **not collateral**
+    (doesn't change the score) and is **withdrawable any time** with `benchWithdraw(tinybars)` (borrower only).
+  - `guardianBench(user, tinybars)`: **guardian only**; moves HBAR from the user's Bench into the
+    user's collateral, capped at the Bench balance. The HBAR **never leaves the pool**; allowed in
+    every state (it sells nothing, so it is safe even at a suspect price).
+  - **Sizing rule:** Bench ≥ **0.75 × debt (USD)** in HBAR — enough for one rescue from 1.0 to 1.6
+    (= (1.6 − 1.0) × debt / 0.80), or about two normal rescues (1.25 → 1.6 = 0.4375 × debt).
+  - `depositFor(user)` (Aave "onBehalfOf") stays: anyone may add collateral directly (sponsors);
+    Virgil no longer needs its own reserve wallet.
 - **Guardian role:** borrower approves Virgil's agent address (`setGuardian`, `revokeGuardian`). Virgil may:
   - `guardianDeleverage(user, tinybarsToSell, minUsdcRepaid)`: sell collateral via the mock swap
     and repay the user's debt **in one transaction** (Drop Deep). Excess USDC is refunded to the user.
@@ -133,14 +141,16 @@
   liquidate the user. Adding collateral sells nothing at the bad price, so it is safe; Drop Deep is not.
 
 ## 7. Clearance
-1. **The Bench:** `depositFor(user)` from Virgil's reserve wallet.
+1. **The Bench:** `guardianBench(user, amount)` — moves HBAR from the borrower's own Bench into collateral.
+   Amount = smallest of: needed for 1.6 (§5), the Discipline Rules caps, the Bench balance.
 2. **Drop Deep** (REAL_DROP only): `guardianDeleverage`. Get a quote first; reduce the size
    or abort if expected slippage > the limit.
 3. **Alert user** if both fail.
 - Amount: what's needed to reach 1.6 (formulas §5). If that exceeds **max per action**, do
   max per action, confirm, re-read, wait the 60 s cooldown, repeat — until 1.6 or the **daily cap**.
   Daily cap reached → stop and alert.
-- Bench fails (reserve too low, revert, timeout) → try Drop Deep (REAL_DROP only) → else alert.
+- Bench empty, short, or fails (revert, timeout) → Drop Deep for the rest (REAL_DROP only) → else alert
+  ("Bench low — top up"). A partial Bench rescue is followed, after the 60 s cooldown, by the next step.
 
 ## 8. Discipline Rules (user-adjustable, with defaults)
 | Rule | Default |
@@ -205,7 +215,7 @@
 - `demoMode` marks drills honestly.
 
 ## 12. Demo scenarios (also tests)
-Demo loan: 400 HBAR collateral. Reserve ≥ 500 HBAR. Borrower ≥ 450 HBAR. Pool ≥ 20 mock USDC.
+Demo loan: 400 HBAR collateral + Bench ≥ 0.75 × debt (≈ 200 HBAR for $12.80). Borrower ≥ 650 HBAR. Pool ≥ 20 mock USDC.
 Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 
 | # | Setup | Expected |
@@ -213,7 +223,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | A | Real price; borrow until pool score ≈ 1.25 | REAL_DROP → Bench (~112 HBAR, AUTO) → ≥ 1.55 → Match Report |
 | B | Borrow to ≈ 1.33; then DEMO Chainlink −5% (pool ≈ 1.26) | SUSPICIOUS → no Drop Deep → VAR Review for Bench (~106 HBAR) |
 | C | DEMO: zero or stale Chainlink | FROZEN → no action → alert; pool blocks liquidation at zero |
-| D | Reserve empty; borrow to ≈ 1.25 | Bench fails → Drop Deep (~114 HBAR sold, ≤ 1% slippage) → ≥ 1.55 |
+| D | Bench empty; borrow to ≈ 1.25 | Bench fails → Drop Deep (~114 HBAR sold, ≤ 1% slippage) → ≥ 1.55 |
 | E | Wake-up alarm: ≥ 3% move during a CALM interval | Immediate full check |
 | F | DEMO Chainlink −5% **first**; then borrow to ≈ 1.09 **in one transaction** | SUSPICIOUS → Emergency override → Bench only (~187 HBAR) → Match Report |
 
@@ -269,7 +279,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - Bands use the pool score; amounts use the reference price.
 - Bench allowed in SUSPICIOUS (approval or Emergency); Drop Deep only in REAL_DROP.
 - Drop Deep is one atomic pool function so Virgil never holds user funds; swap is a labelled mock.
-- The Bench = open `depositFor`; no interest; MockUSDC is a plain ERC-20; Drop Deep has on-chain
+- The Bench = the borrower's prepaid buffer in the pool (`benchDeposit`/`benchWithdraw`/`guardianBench`), sized ≥ 0.75 × debt; Virgil holds no reserve; no interest; MockUSDC is a plain ERC-20; Drop Deep has on-chain
   guards (no drill, no zero price, score can't drop); `liquidate` with 5% bonus.
 - State names in code: CALM, REAL_DROP, SUSPICIOUS, FROZEN.
 - Pool: LTV 75%, liquidation threshold 80%; naive on stale prices; blocks liquidation at zero price.
@@ -287,7 +297,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - [x] SaucerSwap price tracks real HBAR: V2 mainnet $0.049965 vs Chainlink $0.04984 (0.25%), 2026-12-03.
 - [ ] Re-check the SaucerSwap depth minimum ($1,000 per 1%) after a few days of readings.
 - [ ] Measured price gaps (evidence for the 2% threshold).
-- [ ] Fund reserve ≥ 500 HBAR, borrower ≥ 450 HBAR.
+- [x] Bench funding decided: borrower's prepaid Bench in the pool (no Virgil reserve). Borrower ≥ 650 HBAR for the demo.
 - [ ] x402 on Hedera (optional, §17.1): unverified — check official docs before building.
 - [ ] ERC-8004 deployment on Hedera testnet: unverified. If none, use HCS-14 agent identity (§18.7).
 - [ ] ENS network for the demo (Sepolia vs mainnet) and parent name `virgil.<yourname>.eth`.
@@ -306,7 +316,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Transaction reverts | Log, alert, try next Clearance option (§7) |
 | Receipt/mirror node not confirmed in time | Status UNKNOWN → no new action for that wallet until confirmed |
 | HCS write fails | Queue locally, retry with backoff; **never repeat an action because logging failed** |
-| LLM fails / times out | Fixed template reason (e.g. "State REAL_DROP: added 112 HBAR from reserve.") |
+| LLM fails / times out | Fixed template reason (e.g. "…Virgil added 112 HBAR from your Bench…") |
 | Agent wallet < 20 HBAR | Alert; skip actions that can't be paid |
 | One wallet's check throws | Isolated: logged, other wallets continue, retried next tick |
 | ENS / Sepolia RPC unreadable | Publishing to ENS paused + alert; **rescues unaffected** (§18.1) |
@@ -392,8 +402,9 @@ keeps protecting loans exactly as before and alerts.
 - `guardianDeleverage` additionally **reverts** if: consent expired, `tinybarsToSell > maxTinybarsPerCall`,
   the agent's declared fingerprint ≠ consented fingerprint, or the guardian is paused.
 - `pauseGuardian(guardian)` / `unpauseGuardian` — Captain/owner only.
-- **The Bench needs no consent** (`depositFor` only adds collateral from Virgil's own reserve).
-  So with no/expired consent Virgil can still rescue by Bench; it just can't sell collateral.
+- **The Bench needs no extra consent**: depositing into your Bench is itself consent for it to be used
+  as collateral, and `guardianBench` can only move it into your own loan. So with no/expired consent v2
+  Virgil can still rescue by Bench (needs only `setGuardian`); it just can't sell collateral.
 - Paused defender → allowed `NONE` (a deliberate human stop; alert says so).
 - Balance check: demo consent `maxTinybarsPerCall` = **1,000 HBAR** (scenario D sells ~113 HBAR);
   if a rescue needs more, Drop Deep is capped and repeated after the 60 s cooldown (§7), same as the USD caps.

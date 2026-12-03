@@ -26,7 +26,7 @@ function fakeClient(reply, { stop = "end_turn", throws } = {}) {
   };
 }
 
-const GOOD = "Prices agreed (gap 0.42%) and the score fell to 1.25, so Virgil added 143.36 HBAR from its reserve, lifting it to 1.6.";
+const GOOD = "Prices agreed (gap 0.42%) and the score fell to 1.25, so Virgil moved 143.36 HBAR from your Bench into collateral, lifting it to 1.6.";
 
 test("a good sentence is used, marked llm; request uses Haiku at low effort and only the facts", async () => {
   const c = fakeClient(GOOD);

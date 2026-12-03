@@ -76,6 +76,7 @@
     </svg>
     <div class="score" id="score">—</div>
     <p class="muted" style="text-align:center" id="scoreSub">pool score · reference —</p>
+    <p style="text-align:center" id="bench" class="muted"></p>
   </section>
 
   <section class="card">
@@ -171,6 +172,20 @@ async function refresh() {
   $("needle").setAttribute("x2", pt(score ?? HI, 80)[0]); $("needle").setAttribute("y2", pt(score ?? HI, 80)[1]);
   const ref = n18(v.refScore);
   $("scoreSub").textContent = `pool score · reference ${ref == null ? "—" : ref.toFixed(4)} · band ${v.band ?? "—"}`;
+
+  // The Bench: the borrower's prepaid rescue buffer (SPEC §2). Recommended ≥ 0.75 × debt.
+  const L = w.loan;
+  if (L?.ok) {
+    const benchH = Number(big(L.benchTinybars ?? "n:0")) / 1e8;
+    const price = n18(L.poolPrice);
+    const debtUsd = Number(big(L.debtUsdc)) / 1e6;
+    const recH = price ? (0.75 * debtUsd) / price : 0;
+    const perRescueH = price ? (0.4375 * debtUsd) / price : 0; // a normal rescue, 1.25 → 1.6
+    if (debtUsd === 0) $("bench").innerHTML = `Bench ${benchH.toFixed(2)} HBAR · no debt to protect`;
+    else $("bench").innerHTML = `Bench <b>${benchH.toFixed(2)} HBAR</b> · recommended ≥ ${Math.ceil(recH)} HBAR · ` +
+      `covers ≈ ${perRescueH ? Math.floor(benchH / perRescueH) : 0} normal rescue(s)` +
+      (benchH < recH ? ' · <span class="warn">top up recommended</span>' : ' · <span class="ok">✔</span>');
+  }
 
   // Prices
   const p = w.prices ?? {};

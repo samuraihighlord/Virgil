@@ -18,7 +18,7 @@ tamper-proof log on Hedera Consensus Service (HCS) — the **Match Report**.
 | What | Link |
 |------|------|
 | Match Report (public decision log) | HCS topic [`0.0.11713321`](https://hashscan.io/testnet/topic/0.0.11713321) |
-| **Scenario A — autonomous rescue**: loan fell to 1.25, Virgil saw prices agree and added 143 HBAR from its reserve → 1.60 | [tx 0x03f0a5c4…](https://hashscan.io/testnet/transaction/0x03f0a5c4e93a4bf58f9e84d65cead82407028db897d91d88ca090a69b74ffe9a) · Match Report #3 |
+| **Scenario A — autonomous rescue**: loan fell to 1.25, Virgil saw prices agree and added 143 HBAR (from the then-reserve; now the borrower's Bench) → 1.60 | [tx 0x03f0a5c4…](https://hashscan.io/testnet/transaction/0x03f0a5c4e93a4bf58f9e84d65cead82407028db897d91d88ca090a69b74ffe9a) · Match Report #3 |
 | **Scenario B — fake price caught**: Chainlink drilled −5%, Virgil refused to sell, asked for approval, acted only after the human clicked Approve | [tx 0x600d840f…](https://hashscan.io/testnet/transaction/0x600d840f5f4731ebc72f73dd2aa38611185c6d18feeed3b856999e051b37d3d8) · Match Reports #5–#7 |
 | **Scenario C — Red Card**: zero price, then a 3-hour-stale price; Virgil froze itself, took no action, and recovered only after 3 valid checks | Match Reports #8–#11 |
 | **Scenario F — Emergency override**: drill −5% then borrow to 1.09; Virgil noticed within ~10 s and added 381 HBAR without asking (`AUTO_EMERGENCY`), still never selling at the suspect price | [tx 0x8a7af2be…](https://hashscan.io/testnet/transaction/0x8a7af2be385d71074de26448a54916fe03810a0ac5f2a5b7be97b9b888cd3fd9) · Match Reports #12–#13 |
@@ -26,10 +26,12 @@ tamper-proof log on Hedera Consensus Service (HCS) — the **Match Report**.
 
 | Contract (testnet) | Address |
 |--------------------|---------|
-| LendingPool | `0xA0162d091f6F83321C481d283349F05d7614e703` |
+| LendingPool (with the Bench) | `0x2FECa0F91b41325550Be5EBFaCa7B06956F6C203` |
 | OracleAdapter (Chainlink + DEMO faults) | `0x836145c0b8587818dBDc9389a6681490C1B886f1` |
-| MockSwap (labelled) | `0x948eFC7E88494BbFf2a89Ff91c7Fd3AdAa446aad` |
-| MockUSDC (worthless) | `0x0a7A9E04A563fa38acc8CFd690Cd17F7E9FB49A1` |
+| MockSwap (labelled) | `0xc72F4Dd7218715b8a6965D833B499cdc2490ADE9` |
+| MockUSDC (worthless) | `0x18D25251040015045B995c33F9EfDd85dCF71c62` |
+
+Scenarios A–F ran on the previous pool (`0xA016…e703`), before the Bench moved from Virgil's reserve into the pool.
 
 ---
 
@@ -91,7 +93,8 @@ Every check, for each watched loan (SPEC §4–§9):
    | `REAL_DROP` (**Under Pressure**) | score < 1.3 and prices agree (≤ 2%) | rescue (**Clearance**) |
    | `CALM` (**Holding the Line**) | otherwise | watch |
 
-4. **Clearance** to score 1.6: **The Bench** (add HBAR from Virgil's reserve — sells nothing) →
+4. **Clearance** to score 1.6: **The Bench** (move HBAR from the borrower's own prepaid Bench into
+   collateral — sells nothing; recommended Bench ≥ 0.75 × debt) →
    **Drop Deep** (sell some collateral and repay, in one atomic transaction; prices must agree) →
    alert.
 5. **Discipline Rules**: $100 per action, $300 per rolling 24 h, VAR Review above $50, 60 s
@@ -117,7 +120,7 @@ Every check, for each watched loan (SPEC §4–§9):
 
 **Prerequisites:** Node.js 20+ (built with 24), and Hedera **testnet** ECDSA accounts from
 [portal.hedera.com](https://portal.hedera.com): an operator/borrower, an **agent** (guardian; signs
-HCS) and a **reserve** (The Bench), each with test HBAR.
+HCS), each with test HBAR. The borrower also funds their own **Bench** (prepaid rescue HBAR, ≥ 0.75 × debt).
 
 ```bash
 git clone https://github.com/samuraihighlord/Virgil.git && cd Virgil
@@ -155,7 +158,7 @@ cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 | A | `npm run setup:loan -- --score 1.25` | REAL_DROP → Bench → 1.6 → Match Report | ✅ live on testnet |
 | B | score 1.33, dashboard drill **−5%** | VAR Check → no selling → VAR Review → Approve → Bench | ✅ live on testnet |
 | C | drill **Zero** or **Stale 3 h** | Red Card → no action; pool blocks liquidation at zero | ✅ live on testnet |
-| D | reserve empty, score 1.25 | Drop Deep within 1% slippage → 1.6 | ✅ tested (contracts + agent) |
+| D | Bench empty, score 1.25 | Drop Deep within 1% slippage → 1.6 | ✅ tested (contracts + agent) |
 | E | market moves ≥ 3% during CALM | wake-up alarm → immediate check | ✅ tested (agent) |
 | — | loan or price changes during CALM | loan glance (every 10 s) → immediate check | ✅ live (seen in C and F) |
 | F | drill −5% first, borrow to 1.09 | VAR Check + Emergency → Bench without approval | ✅ live on testnet |
@@ -189,7 +192,7 @@ cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 - Chainlink's freshness limit is an **interim 66 min** until the heartbeat measurement finishes (SPEC §3, §15).
 - The public mainnet relay sometimes times out on SaucerSwap reads; Virgil then fails safe into VAR Check.
 - Drop Deep uses a **labelled mock swap** (testnet SaucerSwap pools don't track the real price).
-- In the demo the operator and borrower are the same account; agent and reserve are separate.
+- In the demo the operator and borrower are the same account; the agent is separate.
 - Planned (SPEC §17–§18): public referee feed, track record, consent v2 in the pool, ENS identity, agent registry.
 
 ---
@@ -209,7 +212,7 @@ This project was built with AI assistance (Claude, by Anthropic, via Claude Code
 | Goal conceded | Liquidation (score < 1.0) |
 | Holding the Line / Under Pressure / VAR Check / Red Card | `CALM` / `REAL_DROP` / `SUSPICIOUS` / `FROZEN` |
 | Clearance | Rescue action |
-| The Bench | Add collateral from the reserve wallet |
+| The Bench | The borrower's prepaid rescue HBAR in the pool, moved into collateral by Virgil |
 | Drop Deep | Sell some collateral and repay debt |
 | VAR Review | Human approval request |
 | Match Report | HCS decision log |

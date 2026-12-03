@@ -40,7 +40,7 @@ if (r.verdict) {
 }
 if (r.plan) {
   console.log(`Plan:      Bench needs ${hbar(r.plan.benchTinybars)}` +
-    (r.plan.reserveBalance !== undefined ? ` (reserve has ${hbar(r.plan.reserveBalance)})` : "") +
+    ` (Bench has ${hbar(r.plan.benchBalance)}, recommended ≥ ${hbar(r.plan.benchRecommended)})` +
     (r.plan.dropDeepTinybars !== undefined ? ` · Drop Deep needs ${hbar(r.plan.dropDeepTinybars)}` : ""));
 }
 console.log(`Decision:  ${r.decision?.decision ?? "—"} (${r.decision?.reason ?? "—"})` +

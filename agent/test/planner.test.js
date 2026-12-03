@@ -1,7 +1,7 @@
 // Planner tests: the rescue amounts in SPEC §12 must come out exactly (offline).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { benchTinybars, dropDeepTinybars, capPrice, checkQuote, tinybarsToUsd, usdToTinybarsFloor } from "../src/planner.js";
+import { benchTinybars, benchRecommendedTinybars, dropDeepTinybars, capPrice, checkQuote, tinybarsToUsd, usdToTinybarsFloor } from "../src/planner.js";
 import { RESCUE } from "../src/config.js";
 
 const HBAR = 10n ** 8n;
@@ -71,4 +71,12 @@ test("quote check: 2% slippage fails a 1% limit", () => {
   const q = checkQuote(4_900_000n, 100n * HBAR, P005, 12_800_000n, 100n); // fair $5.00, quote $4.90
   assert.equal(q.ok, false);
   assert.equal(q.slippageBps, 200n);
+});
+
+test("recommended Bench = 0.75 × debt: $12.80 debt at $0.05 → 192 HBAR (covers 1.0 → 1.6)", () => {
+  assert.equal(benchRecommendedTinybars(loan(12_800_000n), P005, RESCUE), 192n * HBAR);
+  assert.equal(benchRecommendedTinybars(loan(0n), P005, RESCUE), 0n);
+  // and it really covers a full rescue from score 1.0 at the same price
+  const atOne = { collateralTinybars: 320n * HBAR, debtUsdc: 12_800_000n }; // 320 × 0.05 × 0.8 / 12.8 = 1.0
+  assert.equal(benchTinybars(atOne, P005, RESCUE), 192n * HBAR);
 });
