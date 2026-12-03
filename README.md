@@ -1,2 +1,2 @@
 # Virgil
-Virgil is an AI bodyguard for your crypto loan. It steps in to stop you losing your savings when prices fall, and it refuses to be fooled by fake or broken prices.
+Virgil is an autonomous risk agent for over-collateralised crypto loans on Hedera. It watches a borrower's loan and rescues it before liquidation. Its key difference from ordinary liquidation-protection bots is that it checks the price against independent sources before acting, so a manipulated, broken or stale oracle can't trick it into a harmful move. Every decision is written to a public, tamper-proof log on Hedera Consensus Service (HCS).
