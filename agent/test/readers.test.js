@@ -85,13 +85,39 @@ test("supra: empty feed → not ok", async () => {
 });
 
 test("safeRead: a throwing reader becomes ok:false, never throws", async () => {
-  const r = await safeRead("protocol", async () => { throw new Error("RPC down"); }, 1000);
+  const r = await safeRead("protocol", async () => { throw new Error("RPC down"); }, 1000, { retries: 0 });
   assert.equal(r.ok, false);
   assert.equal(r.error, "RPC down");
 });
 
 test("safeRead: a hanging reader times out", async () => {
-  const r = await safeRead("saucerswap", () => new Promise(() => {}), 50);
+  const r = await safeRead("saucerswap", () => new Promise(() => {}), 50, { retries: 0 });
   assert.equal(r.ok, false);
   assert.match(r.error, /timed out/);
+});
+
+test("safeRead: retries once after a blip and succeeds (SPEC §16)", async () => {
+  let calls = 0;
+  const r = await safeRead("saucerswap", async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("request timeout");
+    return { source: "saucerswap", ok: true, price: 1n };
+  }, 1000, { retries: 1, backoffMs: 10 });
+  assert.equal(r.ok, true);
+  assert.equal(calls, 2);
+});
+
+test("safeRead: still failing after retries → failed read, says how many attempts", async () => {
+  let calls = 0;
+  const r = await safeRead("saucerswap", async () => { calls += 1; throw new Error("429"); }, 1000, { retries: 2, backoffMs: 5 });
+  assert.equal(r.ok, false);
+  assert.equal(calls, 3);
+  assert.match(r.error, /after 3 attempts/);
+});
+
+test("safeRead: an ok:false answer (e.g. shallow pool) is NOT retried", async () => {
+  let calls = 0;
+  const r = await safeRead("saucerswap", async () => { calls += 1; return { source: "saucerswap", ok: false, error: "pool too shallow" }; }, 1000, { retries: 2, backoffMs: 5 });
+  assert.equal(r.ok, false);
+  assert.equal(calls, 1);
 });

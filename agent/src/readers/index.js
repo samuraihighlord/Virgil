@@ -5,6 +5,7 @@ import { ethers } from "ethers";
 import { ADAPTER_ABI, readProtocol } from "./protocol.js";
 import { POOL_ABI, readSaucerSwap } from "./saucerswap.js";
 import { SUPRA_ABI, readSupra } from "./supra.js";
+import { POOL_ABI as LENDING_POOL_ABI, readLoanSafe } from "./loan.js";
 import { safeRead } from "./result.js";
 import { nowSec } from "../units.js";
 
@@ -26,7 +27,13 @@ export function createReaders(config) {
     adapter: new ethers.Contract(config.adapterAddress, ADAPTER_ABI, testnet),
     saucerswapPool: new ethers.Contract(config.saucerswapPoolAddress, POOL_ABI, mainnet),
     supra: new ethers.Contract(config.supraAddress, SUPRA_ABI, testnet),
+    lendingPool: new ethers.Contract(config.poolAddress, LENDING_POOL_ABI, testnet),
   };
+}
+
+/** Read one borrower's loan from the test lending pool. Never throws. */
+export function readLoanFor(readers, user) {
+  return readLoanSafe(readers.lendingPool, user, readers.spec.readTimeoutMs);
 }
 
 /**
