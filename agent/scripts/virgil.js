@@ -96,11 +96,11 @@ log(`Intervals: calm ${intervals.calm}s · watch ${intervals.watch}s · pressure
 // Loan glance: one cheap score read (testnet view call). Unreadable → null (the full check handles it).
 async function glanceLoan(user) {
   const l = await readLoanFor(readers, user);
-  return l.ok ? l.healthFactor : null;
+  return l.ok ? { score: l.healthFactor, priceUpdatedAt: l.poolPriceUpdatedAt, demoMode: l.demoMode } : null;
 }
 
 await runLoop({
-  wallets, intervals, tick, glance, glanceLoan, log,
+  wallets, intervals, tick, glance, glanceLoan, log, maxPriceAgeSec: config.spec.chainlinkMaxAgeSec,
   now: () => Math.floor(Date.now() / 1000),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   shouldStop: () => stopping,

@@ -103,7 +103,7 @@ test("borrowing during a 15-min CALM wait → noticed within ~10 s", async () =>
     seconds: 60,
     // a full check sees the same pool score the glance sees (both read getAccountData)
     tick: async () => { checks++; return { verdict: { state: current < score(1.3) ? "REAL_DROP" : "CALM", band: current < score(1.3) ? "ACT" : "HOLDING" } }; },
-    glanceLoan: async () => { if (checks === 1) current = score(1.25); return current; }, // borrower acts after 1st check
+    glanceLoan: async () => { if (checks === 1) current = score(1.25); return { score: current, priceUpdatedAt: null, demoMode: false }; }, // borrower acts after 1st check
   });
   await h.run();
   // initial CALM check, then the glance at ~10 s triggers REAL_DROP checks (every 10 s after that).
@@ -121,7 +121,36 @@ test("same band → no extra checks; glance errors aren't fatal", async () => {
   assert.equal(checks, 1);
   assert.ok(h.logs.some((l) => l.startsWith("loan glance failed")));
   let checks2 = 0;
-  const h2 = harness({ seconds: 60, tick: async () => { checks2++; return calm; }, glanceLoan: async () => score(1.7) });
+  const h2 = harness({ seconds: 60, tick: async () => { checks2++; return calm; }, glanceLoan: async () => ({ score: score(1.7), priceUpdatedAt: null, demoMode: false }) });
   await h2.run();
   assert.equal(checks2, 1);
+});
+
+// ── Glance also catches stale prices and drill switches (scenario C live run found the gap) ──
+import { glanceReason } from "../src/schedule.js";
+
+test("glanceReason: band change, drill switch, stale price; nothing otherwise", () => {
+  const last = { band: "HOLDING", demoMode: false, state: "CALM" };
+  const fresh = { band: "HOLDING", demoMode: false, priceUpdatedAt: 1_000 };
+  assert.equal(glanceReason(last, fresh, 1_100, 3_960), null);
+  assert.match(glanceReason(last, { ...fresh, band: "ACT" }, 1_100, 3_960), /band HOLDING → ACT/);
+  assert.match(glanceReason(last, { ...fresh, demoMode: true }, 1_100, 3_960), /drill switched on/);
+  assert.match(glanceReason(last, { ...fresh, priceUpdatedAt: 1_000 - 10_800 }, 1_100, 3_960), /stale/);
+  // already FROZEN: a still-stale price doesn't keep re-triggering
+  assert.equal(glanceReason({ ...last, state: "FROZEN" }, { ...fresh, priceUpdatedAt: -9_800 }, 1_100, 3_960), null);
+});
+
+test("a stale-price drill during a 15-min CALM wait is checked within ~10 s", async () => {
+  let checks = 0;
+  let updatedAt = 1_000; // fresh at start (fake clock starts at 1000)
+  let t = 1_000;
+  const logs = [];
+  await runLoop({
+    wallets: ["0xa"], intervals: defaultIntervals(), glance: async () => null, maxPriceAgeSec: 3_960,
+    tick: async () => { checks++; return { verdict: { state: checks === 1 ? "CALM" : "FROZEN", band: "HOLDING", demoMode: checks > 1 } }; },
+    glanceLoan: async () => { if (checks === 1) updatedAt = t - 10_800; return { score: 17n * 10n ** 17n, priceUpdatedAt: updatedAt, demoMode: checks === 1 }; },
+    now: () => t, sleep: async (ms) => { t += ms / 1000; }, log: (l) => logs.push(l), shouldStop: () => t > 1_030,
+  });
+  assert.ok(checks >= 2, `checks ${checks}`);
+  assert.ok(logs.some((l) => l.includes("LOAN GLANCE") && /drill switched on|stale/.test(l)));
 });

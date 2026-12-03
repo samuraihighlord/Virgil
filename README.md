@@ -20,6 +20,8 @@ tamper-proof log on Hedera Consensus Service (HCS) — the **Match Report**.
 | Match Report (public decision log) | HCS topic [`0.0.11713321`](https://hashscan.io/testnet/topic/0.0.11713321) |
 | **Scenario A — autonomous rescue**: loan fell to 1.25, Virgil saw prices agree and added 143 HBAR from its reserve → 1.60 | [tx 0x03f0a5c4…](https://hashscan.io/testnet/transaction/0x03f0a5c4e93a4bf58f9e84d65cead82407028db897d91d88ca090a69b74ffe9a) · Match Report #3 |
 | **Scenario B — fake price caught**: Chainlink drilled −5%, Virgil refused to sell, asked for approval, acted only after the human clicked Approve | [tx 0x600d840f…](https://hashscan.io/testnet/transaction/0x600d840f5f4731ebc72f73dd2aa38611185c6d18feeed3b856999e051b37d3d8) · Match Reports #5–#7 |
+| **Scenario C — Red Card**: zero price, then a 3-hour-stale price; Virgil froze itself, took no action, and recovered only after 3 valid checks | Match Reports #8–#11 |
+| **Scenario F — Emergency override**: drill −5% then borrow to 1.09; Virgil noticed within ~10 s and added 381 HBAR without asking (`AUTO_EMERGENCY`), still never selling at the suspect price | [tx 0x8a7af2be…](https://hashscan.io/testnet/transaction/0x8a7af2be385d71074de26448a54916fe03810a0ac5f2a5b7be97b9b888cd3fd9) · Match Reports #12–#13 |
 | First (manual) rescue, 1.25 → 1.60 | [tx 0xbb27906c…](https://hashscan.io/testnet/transaction/0xbb27906cce6ee86c0c4b591079aaaa65df17484c9a8c0234ae0432b332579352) |
 
 | Contract (testnet) | Address |
@@ -142,7 +144,7 @@ npm run judge               # live: judge the borrower's loan once (read-only)
 **3. Run**
 ```bash
 npm run virgil                              # dry run: judges and plans, sends nothing
-npm run virgil -- --execute --calm 60       # live (60 s calm interval for demos)
+npm run virgil -- --execute                 # live (loan glance reacts to changes within ~10 s)
 cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 ```
 
@@ -152,10 +154,11 @@ cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 |---|-------|----------|--------|
 | A | `npm run setup:loan -- --score 1.25` | REAL_DROP → Bench → 1.6 → Match Report | ✅ live on testnet |
 | B | score 1.33, dashboard drill **−5%** | VAR Check → no selling → VAR Review → Approve → Bench | ✅ live on testnet |
-| C | drill **Zero** or **Stale 3 h** | Red Card → no action; pool blocks liquidation at zero | ✅ tested (contracts + agent) |
+| C | drill **Zero** or **Stale 3 h** | Red Card → no action; pool blocks liquidation at zero | ✅ live on testnet |
 | D | reserve empty, score 1.25 | Drop Deep within 1% slippage → 1.6 | ✅ tested (contracts + agent) |
 | E | market moves ≥ 3% during CALM | wake-up alarm → immediate check | ✅ tested (agent) |
-| F | drill −5% first, borrow to 1.09 | VAR Check + Emergency → Bench without approval | ✅ tested (contracts + agent) |
+| — | loan or price changes during CALM | loan glance (every 10 s) → immediate check | ✅ live (seen in C and F) |
+| F | drill −5% first, borrow to 1.09 | VAR Check + Emergency → Bench without approval | ✅ live on testnet |
 
 ---
 

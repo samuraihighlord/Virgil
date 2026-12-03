@@ -42,6 +42,21 @@ export function nextIntervalSec(report, s) {
   return s.calm;
 }
 
+/**
+ * Loan glance (SPEC §9): should a wallet that isn't due soon be checked NOW?
+ * @param last   { band, demoMode, state } from the wallet's last full check
+ * @param glance { band, priceUpdatedAt, demoMode } from one cheap pool read
+ * @returns a reason string, or null (no check needed)
+ */
+export function glanceReason(last, glance, nowSec, maxPriceAgeSec) {
+  if (!last || !glance) return null;
+  if (glance.band !== last.band) return `band ${last.band} → ${glance.band}`;
+  if (glance.demoMode !== last.demoMode) return `drill ${glance.demoMode ? "switched on" : "switched off"}`;
+  const age = nowSec - Number(glance.priceUpdatedAt ?? 0);
+  if (last.state !== "FROZEN" && glance.priceUpdatedAt != null && age > maxPriceAgeSec) return `pool price is stale (${age}s old)`;
+  return null;
+}
+
 /** Wake-up alarm (SPEC §9): has the market moved ≥ wakePct since the last full check? */
 export function shouldWake(lastReferencePrice, glancePrice, wakePct) {
   if (!lastReferencePrice || !glancePrice) return false;

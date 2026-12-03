@@ -173,7 +173,7 @@
 | FROZEN | 10 s | 5 s – 1 min |
 | After an action | On confirmation | Fixed |
 | **Wake-up alarm** (SaucerSwap price glance every 30 s, vs. the reference price at the last full check) | 3% move | 1% – 10% |
-| **Loan glance** (score read every 10 s for wallets not due within 10 s) | band change → check now | Fixed |
+| **Loan glance** (one pool read every 10 s for wallets not due within 10 s) | band change, drill switched on/off, or pool price older than the freshness limit → check now | Fixed |
 - Values outside the ranges are rejected.
 - Reasons: long checks when safe save cost; fast checks under pressure prevent
   liquidation; the wake-up alarm catches sudden crashes between long checks.
@@ -236,7 +236,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Supra timestamps in milliseconds | Convert in the one conversion function; unit test |
 | Different feed speeds | Per-source freshness limits (measure Chainlink heartbeat) |
 | Mainnet relay times out (~1 in 4 reads observed) | Fallback route via the mainnet mirror node (§3); both fail → §16 |
-| Loan changes unnoticed during a long CALM interval | Loan glance every 10 s: band change → immediate check (§9) |
+| Loan changes or a stale/drilled price unnoticed during a long CALM interval | Loan glance every 10 s: band change, drill switch or stale price → immediate check (§9) |
 | Decimal mismatches | One conversion function + unit tests |
 | Virgil lacks permission for Drop Deep | Guardian role with atomic `guardianDeleverage` (§2) |
 | Fake low price liquidates user anyway | Bench allowed in SUSPICIOUS (§6) |
