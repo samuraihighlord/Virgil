@@ -12,7 +12,8 @@
     "judge": "node scripts/judge.js",
     "setup:loan": "node scripts/setup-demo-loan.js",
     "rescue": "node scripts/rescue-once.js",
-    "topic:create": "node scripts/create-topic.js"
+    "topic:create": "node scripts/create-topic.js",
+    "virgil": "node scripts/virgil.js"
   },
   "dependencies": {
     "@hashgraph/sdk": "^2.81.0",

@@ -1,0 +1,93 @@
+// Virgil — the always-on defender (SPEC §9, §16).
+// Run from /agent:
+//   npm run virgil                       → DRY RUN: judges and plans, sends nothing, posts nothing
+//   npm run virgil -- --execute          → live: rescues and posts Match Reports
+// Options (SPEC §9 ranges are enforced; invalid values refuse to start):
+//   --calm 60   --watch 20   --pressure 10   --frozen 10   (seconds)
+//   --wake-pct 3   --no-wake
+//   --wallets 0xA,0xB      (default: the borrower from .env)
+// Stop with Ctrl+C: it finishes the current check, saves state, and exits cleanly.
+
+import { ethers } from "ethers";
+import { loadConfig, loadKeys } from "../src/config.js";
+import { createReaders } from "../src/readers/index.js";
+import { readSaucerSwap } from "../src/readers/saucerswap.js";
+import { createActors, clearanceTick } from "../src/actions.js";
+import { loadState, saveState } from "../src/state.js";
+import { createHcsClient } from "../src/hcs.js";
+import { reportTick, walletIdOf } from "../src/reporter.js";
+import { defaultIntervals, validateIntervals } from "../src/schedule.js";
+import { runLoop } from "../src/loop.js";
+import { format18 } from "../src/units.js";
+
+const flag = (name) => process.argv.includes(`--${name}`);
+const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
+
+// ── Startup: validate everything; this is the only place Virgil may exit on its own (§16) ──
+const execute = flag("execute");
+const config = loadConfig();
+const keys = loadKeys();
+const intervals = defaultIntervals();
+for (const k of ["calm", "watch", "pressure", "frozen"]) if (opt(k)) intervals[k] = Number(opt(k));
+if (opt("wake-pct")) intervals.wakePct = Number(opt("wake-pct"));
+if (flag("no-wake")) intervals.wakeOn = false;
+validateIntervals(intervals);
+if (execute && !config.hcsTopicId) throw new Error("HCS_TOPIC_ID missing: run `npm run topic:create` first");
+
+const readers = createReaders(config);
+const actors = createActors(readers, keys, config);
+const wallets = (opt("wallets") ?? new ethers.Wallet(keys.borrower).address)
+  .split(",").map((a) => ethers.getAddress(a.trim()));
+const state = loadState();
+const hcs = execute ? createHcsClient(keys) : null;
+const ids = new Map();
+
+const stamp = () => new Date().toISOString().slice(11, 19);
+const log = (line) => console.log(`[${stamp()}] ${line}`);
+
+// ── Never let an unexpected error kill the loop (SPEC §16) ──
+process.on("unhandledRejection", (err) => log(`unhandled rejection: ${err?.message ?? err} — continuing`));
+process.on("uncaughtException", (err) => log(`uncaught exception: ${err?.message ?? err} — continuing`));
+let stopping = false;
+process.on("SIGINT", () => { if (!stopping) log("stopping after the current check…"); stopping = true; });
+
+// ── One check of one wallet: Clearance + Match Report ──
+async function tick(user) {
+  const r = await clearanceTick({ config, readers, actors, state, execute }, user);
+  const v = r.verdict;
+  const score = v?.score === undefined || v?.score === null ? "n/a"
+    : v.score === ethers.MaxUint256 ? "no debt" : format18(v.score, 4);
+  log(`${user.slice(0, 10)}… ${v?.state ?? "—"} score ${score} gap ${v?.gapBps ?? "n/a"}bps · ` +
+    `${r.decision?.decision ?? "—"} (${r.decision?.reason ?? "—"})` +
+    (r.action?.sent ? ` · ${r.action.kind} tx ${r.action.txHash} score→${format18(r.action.scoreAfter ?? 0n, 4)}` : "") +
+    (r.alerts.length ? ` · ALERTS: ${r.alerts.join(", ")}` : ""));
+  if (execute) {
+    if (!ids.has(user)) ids.set(user, await walletIdOf(config.mirrorUrl, user));
+    const out = await reportTick({ config, state, hcs, execute }, r, ids.get(user));
+    for (const s of out.sent) log(`Match Report #${s.sequenceNumber} posted to ${s.topicId}`);
+    if (out.failed) log(`Match Report send failed (${out.error}); ${out.pending} queued`);
+  }
+  return r;
+}
+
+// Wake-up glance: one cheap SaucerSwap read (no loan reads, no transactions).
+async function glance() {
+  const r = await readSaucerSwap(readers.saucerswapPool, config.spec);
+  return r.ok ? r.price : null;
+}
+
+log(`Virgil starting · ${execute ? "LIVE (--execute)" : "DRY RUN"} · wallets ${wallets.join(", ")}`);
+log(`Intervals: calm ${intervals.calm}s · watch ${intervals.watch}s · pressure ${intervals.pressure}s · ` +
+  `frozen ${intervals.frozen}s · wake-up ${intervals.wakeOn ? `≥ ${intervals.wakePct}% every 30s` : "off"}`);
+
+await runLoop({
+  wallets, intervals, tick, glance, log,
+  now: () => Math.floor(Date.now() / 1000),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  shouldStop: () => stopping,
+});
+
+if (execute) saveState(state);
+hcs?.client.close();
+log(execute ? "Virgil stopped. State saved." : "Virgil stopped (dry run: nothing was saved or sent).");
+process.exit(0);

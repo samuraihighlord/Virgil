@@ -55,6 +55,16 @@ export const RULES = Object.freeze({
   benchFeeMarginTinybars: 2n * 10n ** 8n, // reserve must keep 2 HBAR for its own fees
 });
 
+// ── Check intervals (SPEC §9) — defaults and allowed ranges, in seconds ──
+export const INTERVALS = Object.freeze({
+  calm:     { default: 15 * 60, min: 60, max: 60 * 60 }, // 1 h only with wake-up alarm on
+  watch:    { default: 20, min: 10, max: 120 },
+  pressure: { default: 10, min: 5, max: 60 },          // REAL_DROP and SUSPICIOUS
+  frozen:   { default: 10, min: 5, max: 60 },
+  wakeGlance: 30,                                       // wake-up alarm glance, fixed
+  wakePct:  { default: 3, min: 1, max: 10 },           // move that triggers an immediate check
+});
+
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /** Read a required env var, or throw. */
