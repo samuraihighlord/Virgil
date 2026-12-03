@@ -153,6 +153,9 @@
 - The **LLM never decides or sets amounts.** Rules decide; the LLM only writes the reason.
 - If a VAR Review is pending and the pool score falls below 1.1, the Emergency override applies
   immediately (the pending review is closed as `TIMEOUT`, logged).
+- **Effective limits = the SMALLEST of:** these rules × the Earned Power level multiplier (§18.5),
+  and, for Drop Deep, the borrower's on-chain consent (§18.3). Identity features can only make
+  limits **tighter**, never looser.
 
 ## 9. Check intervals (user-adjustable within limits)
 | Situation | Default | Allowed range |
@@ -242,6 +245,11 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Strangers post fake alerts to the public topic | Topic submit key: only Virgil can post |
 | Extensions slow down or starve rescues | Extensions run after loan checks, never block them, pause below 20 HBAR (§17) |
 | Inflated accuracy score | Drills excluded; sample size always shown (§17.2) |
+| ENS lives on Ethereum; Hedera contracts can't read it | Consent is ENFORCED in the Hedera pool (§18.3); ENS only mirrors it |
+| ENS/Sepolia RPC down during a crash | ENS is never on the rescue path; outage pauses publishing only (§18.1) |
+| Hacked agent writes a fake track record to raise its limits | Levels can only go DOWN automatically; raising needs the owner (§18.5) |
+| Rewording the LLM prompt pauses every consent | Fingerprint covers decision code + numbers only (§18.4) |
+| Self-tuning variants change rules live | Evolution loop is offline backtest only (§18.6) |
 
 ## 15. Decisions and open questions
 **Decisions (v4):**
@@ -257,6 +265,9 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - Pool: LTV 75%, liquidation threshold 80%; naive on stale prices; blocks liquidation at zero price.
 - Scenario F: fake −5% switched on before borrowing to 1.09 in one transaction.
 - Caps measured at reference price; rescue confirmed at ≥ 1.55; fail-closed robustness (§16).
+- Identity layer (§18): consent enforced on Hedera, ENS as mirror/discovery, ENS outage never
+  blocks rescues, Earned Power down-only, fingerprint = decision code + numbers, evolution = backtest only.
+  Built after the core (Match Report, run loop, dashboard, README).
 - Extensions: public referee feed (§17.1) and public track record (§17.2) are read-only add-ons;
   learning from VAR Reviews is out of scope.
 
@@ -268,6 +279,9 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - [ ] Measured price gaps (evidence for the 2% threshold).
 - [ ] Fund reserve ≥ 500 HBAR, borrower ≥ 450 HBAR.
 - [ ] x402 on Hedera (optional, §17.1): unverified — check official docs before building.
+- [ ] ERC-8004 deployment on Hedera testnet: unverified. If none, use HCS-14 agent identity (§18.7).
+- [ ] ENS network for the demo (Sepolia vs mainnet) and parent name `virgil.<yourname>.eth`.
+- [ ] ENS subnames on-chain (NameWrapper) vs off-chain (CCIP-read): unverified tooling — decide before §18.2.
 
 ## 16. Robustness — Virgil never stops protecting
 **Rule: fail closed.** Any error or unknown → **no on-chain action** + alert + Match Report. Never guess.
@@ -285,6 +299,9 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | LLM fails / times out | Fixed template reason (e.g. "State REAL_DROP: added 112 HBAR from reserve.") |
 | Agent wallet < 20 HBAR | Alert; skip actions that can't be paid |
 | One wallet's check throws | Isolated: logged, other wallets continue, retried next tick |
+| ENS / Sepolia RPC unreadable | Publishing to ENS paused + alert; **rescues unaffected** (§18.1) |
+| Consent missing, expired, revoked or fingerprint mismatch | No Drop Deep (contract refuses too); Bench still allowed; alert borrower (§18.3) |
+| Defender paused by the Captain | Allowed `NONE` for that wallet + alert (§18.3) |
 | Unexpected error anywhere | Caught at loop level and by process-level handlers; loop continues |
 | Process dies anyway (power, OS) | Process manager restarts it |
 
@@ -332,3 +349,78 @@ a threshold or a Discipline Rule.** If an extension fails, the rescue loop carri
 - Dashboard: **"Call accuracy: X% (n = N)"** = CORRECT / (CORRECT + FALSE_ALARM). UNRESOLVED shown
   separately. **Drills are never counted.** With n < 5, show "not enough data yet".
 - Verdicts never feed back into thresholds or rules (no self-tuning).
+
+## 18. Identity, consent and trust (built after the core)
+**Isolation rule: nothing in §18 is on the rescue path except the on-chain consent and pause in the
+Hedera pool (§18.3), and those can only make Virgil do LESS.** States, thresholds, formulas, the
+Bench/Drop Deep order and every number in §3–§12 are unchanged. If any §18 feature fails, Virgil
+keeps protecting loans exactly as before and alerts.
+
+### 18.1 ENS names (discovery only)
+- Parent `virgil.<yourname>.eth` (lead agent). Subnames: `d<n>.virgil…` one per guarded loan
+  (created when a borrower opts in), `referee.virgil…` (§17.1 alert feed), `captain.virgil…` (risk agent).
+- Text records (informational mirrors, never read by the decision loop):
+  `agent-context` (what Virgil does), `mcp` (endpoint, when built), `hedera-account`,
+  `hcs-match-report`, `hcs-referee`, `payment` ("HBAR or USDC on Hedera"), `fingerprint`,
+  `level`, `consent` (mirror of §18.3), `registry` (§18.7).
+- **ENS unreadable or write fails → publishing paused + alert. Never blocks a rescue.**
+  Reason: ENS lives on Ethereum; tying rescues to an Ethereum RPC adds a new way to get liquidated.
+- Subnames are labels: one agent process and one agent key serve all defenders.
+
+### 18.2 Who can change what
+| Item | Who | Where enforced |
+|------|-----|----------------|
+| Limits, consent rules, fingerprint, level raise | **Owner (you)** only | Hedera pool / agent config (signed by owner) |
+| Consent (per loan) | **That borrower** only (grant, revoke) | Hedera pool (§18.3) |
+| Pause / unpause a defender | **Captain** (owner-controlled for now) | Hedera pool (§18.3) |
+| Track record, level DOWN, ENS mirrors | Agent | Off-chain + ENS records (informational) |
+- A hacked agent key can't raise limits, extend consent or unpause itself: none of those are agent-writable on Hedera.
+
+### 18.3 Consent v2 — enforced in the Hedera pool (contract change)
+- `setGuardian(guardian, maxTinybarsPerCall, expiry, fingerprint)` replaces today's `setGuardian(guardian)`;
+  `revokeGuardian()` unchanged. Signed by the borrower's own transaction = their consent.
+- `guardianDeleverage` additionally **reverts** if: consent expired, `tinybarsToSell > maxTinybarsPerCall`,
+  the agent's declared fingerprint ≠ consented fingerprint, or the guardian is paused.
+- `pauseGuardian(guardian)` / `unpauseGuardian` — Captain/owner only.
+- **The Bench needs no consent** (`depositFor` only adds collateral from Virgil's own reserve).
+  So with no/expired consent Virgil can still rescue by Bench; it just can't sell collateral.
+- Paused defender → allowed `NONE` (a deliberate human stop; alert says so).
+- Balance check: demo consent `maxTinybarsPerCall` = **1,000 HBAR** (scenario D sells ~113 HBAR);
+  if a rescue needs more, Drop Deep is capped and repeated after the 60 s cooldown (§7), same as the USD caps.
+- Honest limit: the contract can only check the fingerprint the agent *declares*. It pauses a new
+  version cleanly; it can't prove what code a hacked key is running. The real protections stay:
+  consent cap, expiry, revoke, pause, and the existing guards (no drill, no zero price, score can't drop).
+
+### 18.4 Brain fingerprint
+- `fingerprint = keccak256(git commit of agent/src/{judge,planner,guardrails,actions}.js + SPEC numbers in config.js + RULES)`.
+- LLM model and prompt are published in ENS as information but are **not** in the fingerprint
+  (the LLM never decides, §8; rewording a sentence must not pause every consent).
+- New fingerprint → Virgil refuses Drop Deep for loans consented to the old one (contract refuses too)
+  and alerts those borrowers to re-approve. Bench continues.
+
+### 18.5 Earned Power (down-only automatic)
+| Level | Max per action | Max per day | How reached |
+|-------|---------------|-------------|-------------|
+| Veteran | $200 | $600 | **Owner only** |
+| Starter (default) | $100 | $300 | Start level; owner can restore |
+| Rookie | $50 | $150 | **Automatic** after a failed/unconfirmed rescue or a `FALSE_ALARM` verdict (§17.2) |
+- Levels only go **down** automatically. Going up always needs the owner. VAR Review threshold stays $50.
+- Balance check: every demo action is $5–$10, under Rookie limits, so a demotion never breaks a demo.
+- This is the one sanctioned exception to §17's "never change a threshold", and it can only tighten.
+
+### 18.6 Evolution loop — offline backtest only
+- Variants with different settings are compared **offline** on recorded prices (Match Report history).
+  They never control funds, never change live rules, never change the live fingerprint.
+- Results may be published as a report; adopting a variant = owner changes settings → new fingerprint → re-consent.
+
+### 18.7 Registry link
+- Each name links to Virgil's entry in an on-chain agent registry: **ERC-8004 on Hedera testnet if an
+  official deployment exists (unverified)**, else Hedera's **HCS-14** agent identity. Two-way: the
+  registry entry points to the ENS name; the ENS `registry` record points to the entry.
+
+### 18.8 Build order (after the core)
+1. Consent v2 + pause in the pool (redeploy; re-run scenario A to prove nothing changed).
+2. Fingerprint + Earned Power in the agent (pure functions, tested).
+3. ENS parent + records + one defender subname + consent mirror.
+4. Registry link (after verifying ERC-8004 vs HCS-14).
+5. Evolution backtest (optional, stretch).
