@@ -3,7 +3,7 @@
 
 import { ethers } from "ethers";
 import { ADAPTER_ABI, readProtocol } from "./protocol.js";
-import { POOL_ABI, readSaucerSwap } from "./saucerswap.js";
+import { POOL_ABI, mirrorPool, readSaucerSwapWithFallback } from "./saucerswap.js";
 import { SUPRA_ABI, readSupra } from "./supra.js";
 import { POOL_ABI as LENDING_POOL_ABI, readLoanSafe } from "./loan.js";
 import { safeRead } from "./result.js";
@@ -27,6 +27,9 @@ export function createReaders(config) {
     supraPairId: config.supraPairId,
     adapter: new ethers.Contract(config.adapterAddress, ADAPTER_ABI, testnet),
     saucerswapPool: new ethers.Contract(config.saucerswapPoolAddress, POOL_ABI, mainnet),
+    // Second, independent route to the same read-only pool calls (SPEC §3): the mainnet mirror node.
+    saucerswapMirror: mirrorPool(config.spec.mainnetMirrorUrl, config.saucerswapPoolAddress),
+    saucerswapCache: {}, // token order, verified once
     supra: new ethers.Contract(config.supraAddress, SUPRA_ABI, testnet),
     lendingPool: new ethers.Contract(config.poolAddress, LENDING_POOL_ABI, testnet),
   };
@@ -45,7 +48,9 @@ export async function readAll(readers) {
   const t = readers.spec.readTimeoutMs;
   const [protocol, reference, supra] = await Promise.all([
     safeRead("protocol", () => readProtocol(readers.adapter), t),
-    safeRead("saucerswap", () => readSaucerSwap(readers.saucerswapPool, readers.spec), t),
+    // relay (≤ 5 s) → mirror (≤ 5 s); the whole read still fits the 10 s budget per attempt
+    safeRead("saucerswap", () => readSaucerSwapWithFallback(
+      readers.saucerswapPool, readers.saucerswapMirror, readers.spec, readers.saucerswapCache, t / 2), t + 1_000),
     safeRead("supra", () => readSupra(readers.supra, readers.supraPairId), t),
   ]);
   return { protocol, reference, supra, readAt: nowSec() };

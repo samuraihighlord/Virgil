@@ -54,6 +54,8 @@
   5.0 × 10^13 while price moved ~4%); depth in USD is stable and readable. Observed 2026-12-03:
   ≈ $56,000 (morning) and ≈ $5,500 (night) per 1%. Faking a 2% move would cost > $2,000.
   First read 2026-12-03: **$0.049965** vs Chainlink $0.04984 (0.25% apart).
+  **Two read routes:** the Hashio mainnet relay (≤ 5 s), then Hedera's mainnet mirror node
+  `/api/v1/contracts/call` (≤ 5 s) if the relay errors or times out. Token order is verified once and cached.
 - **Supra:** testnet settings are **1 h frequency, 5% deviation** (Supra docs), so it can be up to 5%
   off for up to an hour. It is a **coarse** check only (§4.2). `time` is in **milliseconds**;
   `decimals` = 18. Functions: `getSvalue(uint256)` → (round, decimals, time, price).
@@ -171,6 +173,7 @@
 | FROZEN | 10 s | 5 s – 1 min |
 | After an action | On confirmation | Fixed |
 | **Wake-up alarm** (SaucerSwap price glance every 30 s, vs. the reference price at the last full check) | 3% move | 1% – 10% |
+| **Loan glance** (score read every 10 s for wallets not due within 10 s) | band change → check now | Fixed |
 - Values outside the ranges are rejected.
 - Reasons: long checks when safe save cost; fast checks under pressure prevent
   liquidation; the wake-up alarm catches sudden crashes between long checks.
@@ -232,7 +235,8 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Supra testnet: 5% deviation, 1 h frequency | Coarse check only (6%), optional (§4.2) |
 | Supra timestamps in milliseconds | Convert in the one conversion function; unit test |
 | Different feed speeds | Per-source freshness limits (measure Chainlink heartbeat) |
-| Mainnet relay / mirror node rate limits | 10 s timeout, back-off; failed read → §16 |
+| Mainnet relay times out (~1 in 4 reads observed) | Fallback route via the mainnet mirror node (§3); both fail → §16 |
+| Loan changes unnoticed during a long CALM interval | Loan glance every 10 s: band change → immediate check (§9) |
 | Decimal mismatches | One conversion function + unit tests |
 | Virgil lacks permission for Drop Deep | Guardian role with atomic `guardianDeleverage` (§2) |
 | Fake low price liquidates user anyway | Bench allowed in SUSPICIOUS (§6) |

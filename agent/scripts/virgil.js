@@ -10,8 +10,8 @@
 
 import { ethers } from "ethers";
 import { loadConfig, loadKeys } from "../src/config.js";
-import { createReaders } from "../src/readers/index.js";
-import { readSaucerSwap } from "../src/readers/saucerswap.js";
+import { createReaders, readLoanFor } from "../src/readers/index.js";
+import { readSaucerSwapWithFallback } from "../src/readers/saucerswap.js";
 import { createActors, clearanceTick } from "../src/actions.js";
 import { loadState, saveState } from "../src/state.js";
 import { createHcsClient } from "../src/hcs.js";
@@ -83,17 +83,24 @@ async function tick(user) {
 
 // Wake-up glance: one cheap SaucerSwap read (no loan reads, no transactions).
 async function glance() {
-  const r = await readSaucerSwap(readers.saucerswapPool, config.spec);
+  const r = await readSaucerSwapWithFallback(readers.saucerswapPool, readers.saucerswapMirror, config.spec,
+    readers.saucerswapCache, config.spec.readTimeoutMs / 2);
   return r.ok ? r.price : null;
 }
 
 log(`Virgil starting · ${execute ? "LIVE (--execute)" : "DRY RUN"} · wallets ${wallets.join(", ")}`);
 log(`Reasons: ${reasoner ? "LLM (claude-haiku-5-5), template fallback" : "template (no ANTHROPIC_API_KEY)"}`);
 log(`Intervals: calm ${intervals.calm}s · watch ${intervals.watch}s · pressure ${intervals.pressure}s · ` +
-  `frozen ${intervals.frozen}s · wake-up ${intervals.wakeOn ? `≥ ${intervals.wakePct}% every 30s` : "off"}`);
+  `frozen ${intervals.frozen}s · wake-up ${intervals.wakeOn ? `≥ ${intervals.wakePct}% every 30s` : "off"} · loan glance every 10s`);
+
+// Loan glance: one cheap score read (testnet view call). Unreadable → null (the full check handles it).
+async function glanceLoan(user) {
+  const l = await readLoanFor(readers, user);
+  return l.ok ? l.healthFactor : null;
+}
 
 await runLoop({
-  wallets, intervals, tick, glance, log,
+  wallets, intervals, tick, glance, glanceLoan, log,
   now: () => Math.floor(Date.now() / 1000),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   shouldStop: () => stopping,

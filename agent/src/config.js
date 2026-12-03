@@ -33,6 +33,8 @@ export const SPEC = Object.freeze({
   testnetChainId: 296,
   mainnetChainId: 295,
   mirrorConfirmTimeoutMs: 30_000,        // §10: wait up to 30 s for the mirror node
+  // §3: fallback route for SaucerSwap reads (public mainnet mirror node, read-only; used in SaucerSwap's docs)
+  mainnetMirrorUrl: "https://mainnet-public.mirrornode.hedera.com",
 });
 
 // ── Rescue maths (SPEC §2, §5) ──────────────────────────────────────────
@@ -63,6 +65,7 @@ export const INTERVALS = Object.freeze({
   frozen:   { default: 10, min: 5, max: 60 },
   wakeGlance: 30,                                       // wake-up alarm glance, fixed
   wakePct:  { default: 3, min: 1, max: 10 },           // move that triggers an immediate check
+  loanGlance: 10,                                       // §9: score glance for wallets not due soon, fixed
 });
 
 // ── LLM reason writer (SPEC §8, §11, §16) — writes text only, never decides ──

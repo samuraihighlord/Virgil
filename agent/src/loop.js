@@ -3,6 +3,9 @@
 // the loop. Dependencies are injected so the loop can be tested with a fake clock.
 
 import { nextIntervalSec, shouldWake } from "./schedule.js";
+import { bandOf } from "./judge.js";
+
+const LOAN_GLANCE_SEC = 10; // SPEC §9 loan glance
 
 /**
  * @param deps {
@@ -10,15 +13,18 @@ import { nextIntervalSec, shouldWake } from "./schedule.js";
  *   intervals,                          // validated SPEC §9 settings
  *   tick(user) → report,                // clearance + Match Report for one wallet
  *   glance() → bigint|null,             // wake-up alarm price (SaucerSwap), null if unavailable
+ *   glanceLoan(user) → bigint|null,     // (optional) loan score only, cheap; null if unreadable
  *   now() → seconds, sleep(ms),
  *   log(line), shouldStop() → boolean,
  * }
  */
 export async function runLoop(deps) {
-  const { wallets, intervals, tick, glance, now, sleep, log, shouldStop } = deps;
+  const { wallets, intervals, tick, glance, glanceLoan, now, sleep, log, shouldStop } = deps;
   const nextAt = new Map(wallets.map((w) => [w, 0])); // check everyone immediately
   let lastReference = null;
   let nextGlanceAt = now() + 30;
+  const lastBand = new Map();                       // band seen at each wallet's last full check
+  let nextLoanGlanceAt = now() + LOAN_GLANCE_SEC;
 
   while (!shouldStop()) {
     const t = now();
@@ -37,6 +43,27 @@ export async function runLoop(deps) {
       }
     }
 
+    // Loan glance (SPEC §9): a wallet not due for a while gets a cheap score read; if its band
+    // changed (e.g. someone borrowed more), check it now instead of waiting up to 15 min.
+    if (glanceLoan && t >= nextLoanGlanceAt) {
+      nextLoanGlanceAt = t + LOAN_GLANCE_SEC;
+      for (const w of wallets) {
+        if (shouldStop()) break;
+        if (nextAt.get(w) - t <= LOAN_GLANCE_SEC || !lastBand.has(w)) continue; // due soon anyway
+        try {
+          const score = await glanceLoan(w);
+          if (score === null || score === undefined) continue;
+          const band = bandOf(score);
+          if (band !== lastBand.get(w)) {
+            log(`LOAN GLANCE: ${w.slice(0, 10)}… band ${lastBand.get(w)} → ${band} — checking now`);
+            nextAt.set(w, now());
+          }
+        } catch (err) {
+          log(`loan glance failed for ${w.slice(0, 10)}…: ${err.message}`); // not fatal
+        }
+      }
+    }
+
     // Due wallets, one at a time, isolated from each other.
     for (const w of wallets) {
       if (shouldStop()) break;
@@ -45,6 +72,7 @@ export async function runLoop(deps) {
       try {
         report = await tick(w);
         if (report?.prices?.reference?.ok) lastReference = report.prices.reference.price;
+        if (report?.verdict?.band) lastBand.set(w, report.verdict.band);
       } catch (err) {
         log(`ERROR checking ${w}: ${err.message} — will retry`); // SPEC §16: isolated
       }
