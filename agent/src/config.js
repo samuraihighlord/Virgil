@@ -32,6 +32,27 @@ export const SPEC = Object.freeze({
   usdcDecimals: 6,
   testnetChainId: 296,
   mainnetChainId: 295,
+  mirrorConfirmTimeoutMs: 30_000,        // §10: wait up to 30 s for the mirror node
+});
+
+// ── Rescue maths (SPEC §2, §5) ──────────────────────────────────────────
+export const RESCUE = Object.freeze({
+  targetScoreBps: 16_000n,  // target 1.6 after Clearance
+  confirmScoreBps: 15_500n, // rescue confirmed if re-read score ≥ 1.55
+  ltBps: 8_000n,            // liquidation threshold 80%
+});
+
+// ── Discipline Rules (SPEC §8) — user-adjustable defaults, USD in 18 decimals ──
+const USD = (n) => BigInt(n) * 10n ** 18n;
+export const RULES = Object.freeze({
+  maxPerActionUsd: USD(100),
+  maxPerDayUsd: USD(300),      // rolling 24 h, applies to Emergency too
+  reviewAboveUsd: USD(50),     // VAR Review needed above this (not in Emergency)
+  reviewTimeoutSec: 600,       // 10 min → no action
+  cooldownSec: 60,             // between Clearances per wallet (§7)
+  maxSlippageBps: 100n,        // Drop Deep: 1%
+  lowFeeTinybars: 20n * 10n ** 8n, // agent wallet alert below 20 HBAR
+  benchFeeMarginTinybars: 2n * 10n ** 8n, // reserve must keep 2 HBAR for its own fees
 });
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -61,6 +82,26 @@ export function loadConfig(env) {
     saucerswapPoolAddress: required(env, "SAUCERSWAP_V2_POOL_ADDRESS", ADDRESS),
     supraAddress: required(env, "SUPRA_PUSH_CONTRACT_ADDRESS", ADDRESS),
     supraPairId: BigInt(required(env, "SUPRA_HBAR_USD_PAIR_ID", /^\d+$/)),
+    mirrorUrl: required(env, "HEDERA_MIRROR_NODE_URL", /^https:\/\/\S+[^/]$/),
+    swapAddress: required(env, "MOCK_SWAP_ADDRESS", ADDRESS),
     spec: SPEC,
+    rescue: RESCUE,
+    rules: RULES,
+  });
+}
+
+const KEY = /^(0x)?[0-9a-fA-F]{64}$/;
+const withPrefix = (k) => (k.startsWith("0x") ? k : `0x${k}`);
+
+/**
+ * Private keys for the accounts that SIGN (never logged, never sent anywhere but the RPC).
+ * Separate from loadConfig() so read-only tools never touch keys.
+ */
+export function loadKeys(env = process.env) {
+  if (!env.AGENT_PRIVATE_KEY) dotenv.config({ path: ENV_PATH, quiet: true });
+  return Object.freeze({
+    borrower: withPrefix(required(env, "BORROWER_PRIVATE_KEY", KEY)),
+    agent: withPrefix(required(env, "AGENT_PRIVATE_KEY", KEY)),     // guardian (Drop Deep)
+    reserve: withPrefix(required(env, "RESERVE_PRIVATE_KEY", KEY)), // The Bench
   });
 }

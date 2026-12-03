@@ -1,0 +1,184 @@
+// Clearance (SPEC §7): one rescue attempt for one wallet — read → judge → plan → Discipline
+// Rules → execute → confirm → record. Order: The Bench, then Drop Deep, then alert.
+//
+// Fail closed (SPEC §16): every step can fail without throwing; failures become alerts and
+// NO further action. Unconfirmed transactions block new actions for that wallet.
+
+import { ethers } from "ethers";
+import { readAll, readLoanFor } from "./readers/index.js";
+import { judge, ALLOWED } from "./judge.js";
+import { benchTinybars, dropDeepTinybars, tinybarsToUsd, usdToTinybarsFloor, capPrice, checkQuote } from "./planner.js";
+import { checkRules, DECISION } from "./guardrails.js";
+import { walletState, recordAction, saveState } from "./state.js";
+import { confirmOnMirror } from "./mirror.js";
+
+const WEIBAR_PER_TINYBAR = 10n ** 10n; // JSON-RPC value (18 dec) vs EVM msg.value (8 dec), SPEC §2
+
+export const POOL_WRITE_ABI = [
+  "function depositFor(address user) payable",
+  "function guardianDeleverage(address user, uint256 tinybarsToSell, uint256 minUsdcRepaid)",
+];
+export const SWAP_ABI = [
+  "function quote(uint256 hbarTinybars) view returns (uint256)",
+  "function feeBps() view returns (uint256)",
+];
+
+/** Build signers + write contracts once. Keys never leave this process except as signatures. */
+export function createActors(readers, keys, config) {
+  const agent = new ethers.Wallet(keys.agent, readers.testnet);
+  const reserve = new ethers.Wallet(keys.reserve, readers.testnet);
+  return {
+    agent,
+    reserve,
+    poolAsReserve: new ethers.Contract(config.poolAddress, POOL_WRITE_ABI, reserve),
+    poolAsAgent: new ethers.Contract(config.poolAddress, POOL_WRITE_ABI, agent),
+    swap: new ethers.Contract(config.swapAddress, SWAP_ABI, readers.testnet),
+  };
+}
+
+const balanceTinybars = async (provider, address) => (await provider.getBalance(address)) / WEIBAR_PER_TINYBAR;
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+/** Send a tx, wait for the receipt, confirm on the mirror node. Never throws. */
+async function sendAndConfirm(sendFn, mirrorUrl, timeoutMs) {
+  try {
+    const tx = await sendFn();
+    const receipt = await tx.wait();
+    if (receipt.status !== 1) return { ok: false, txHash: tx.hash, error: "receipt status FAILED" };
+    const mirror = await confirmOnMirror(mirrorUrl, tx.hash, timeoutMs);
+    return { ok: true, txHash: tx.hash, mirror };
+  } catch (err) {
+    return { ok: false, txHash: err?.transaction?.hash ?? err?.receipt?.hash ?? null, error: err.shortMessage ?? err.message };
+  }
+}
+
+/**
+ * One Clearance attempt for `user`.
+ * @param ctx { config, readers, actors, state, statePath, execute }  execute=false → dry run (plans only)
+ * @returns report object for logging / Match Report
+ */
+export async function clearanceTick(ctx, user) {
+  const { config, readers, actors, state, execute } = ctx;
+  const rules = config.rules;
+  const report = { user, time: nowSec(), dryRun: !execute, alerts: [], action: null };
+  const wallet = walletState(state, user);
+  const persist = () => { if (execute) saveState(state, ctx.statePath); };
+
+  // 0. Unconfirmed transaction from before? Re-check; while unknown, take no new action (SPEC §16).
+  if (wallet.unconfirmed.length) {
+    const still = [];
+    for (const u of wallet.unconfirmed) {
+      const m = await confirmOnMirror(config.mirrorUrl, u.txHash, 5_000);
+      if (!m.confirmed) still.push(u);
+    }
+    wallet.unconfirmed = still;
+    persist();
+    if (still.length) {
+      report.decision = { decision: DECISION.BLOCKED, reason: "UNCONFIRMED_TX_PENDING" };
+      return report;
+    }
+  }
+
+  // 1. Read + judge.
+  const [prices, loan] = await Promise.all([readAll(readers), readLoanFor(readers, user)]);
+  const verdict = judge(prices, loan, wallet.memory, config.spec);
+  wallet.memory = verdict.memory;
+  persist();
+  Object.assign(report, { prices, loan, verdict });
+  if (verdict.allowed === ALLOWED.NONE) {
+    report.decision = { decision: DECISION.BLOCKED, reason: `STATE_${verdict.state}_ALLOWS_NONE` };
+    return report;
+  }
+
+  const poolPrice = loan.poolPrice;
+  const priceForCaps = capPrice(prices);
+  if (priceForCaps === 0n) {
+    report.decision = { decision: DECISION.BLOCKED, reason: "NO_PRICE_FOR_CAPS" };
+    return report;
+  }
+  const agentBalance = await balanceTinybars(readers.testnet, actors.agent.address).catch(() => 0n);
+  if (agentBalance < rules.lowFeeTinybars) report.alerts.push("AGENT_LOW_FEES");
+
+  // Plan an action of `tinybars`, apply Discipline Rules, shrink to caps.
+  const decide = (tinybars) => {
+    const amountUsd = tinybarsToUsd(tinybars, priceForCaps);
+    const d = checkRules({ verdict, amountUsd, history: wallet, agentBalanceTinybars: agentBalance, now: nowSec(), rules });
+    const finalTinybars = d.capped ? usdToTinybarsFloor(d.amountUsd, priceForCaps) : tinybars;
+    return { ...d, tinybars: finalTinybars };
+  };
+
+  // 2. The Bench (allowed in every non-NONE state).
+  const benchNeed = benchTinybars(loan, poolPrice, config.rescue);
+  const bench = decide(benchNeed);
+  report.plan = { benchTinybars: benchNeed, poolPrice, priceForCaps };
+  report.decision = bench;
+  if (bench.decision !== DECISION.EXECUTE) {
+    if (bench.decision === DECISION.NEEDS_REVIEW) report.alerts.push("VAR_REVIEW_REQUIRED");
+    return report; // NEEDS_REVIEW (no dashboard yet → no answer = no action) or BLOCKED
+  }
+
+  const reserveBalance = await balanceTinybars(readers.testnet, actors.reserve.address).catch(() => 0n);
+  const benchAffordable = reserveBalance >= bench.tinybars + rules.benchFeeMarginTinybars;
+  report.plan.reserveBalance = reserveBalance;
+
+  if (benchAffordable) {
+    if (!execute) { report.action = { kind: "BENCH", tinybars: bench.tinybars, usd: bench.amountUsd, sent: false }; return report; }
+    const r = await sendAndConfirm(
+      () => actors.poolAsReserve.depositFor(user, { value: bench.tinybars * WEIBAR_PER_TINYBAR }),
+      config.mirrorUrl, config.spec.mirrorConfirmTimeoutMs,
+    );
+    if (r.ok) return finish(ctx, report, wallet, { kind: "BENCH", tinybars: bench.tinybars, usd: bench.amountUsd, ...r }, user);
+    report.alerts.push(`BENCH_FAILED: ${r.error}`);
+  } else {
+    report.alerts.push("BENCH_RESERVE_TOO_LOW");
+  }
+
+  // 3. Drop Deep — only in REAL_DROP (never at a possibly-fake price, SPEC §6).
+  if (verdict.allowed !== ALLOWED.CLEARANCE) {
+    report.alerts.push("NO_FURTHER_OPTION_IN_SUSPICIOUS");
+    return report;
+  }
+  let feeBps;
+  try { feeBps = await actors.swap.feeBps(); } catch (e) { report.alerts.push(`SWAP_UNREADABLE: ${e.message}`); return report; }
+  const sellNeed = dropDeepTinybars(loan, poolPrice, feeBps, config.rescue);
+  const sell = decide(sellNeed);
+  report.plan.dropDeepTinybars = sellNeed;
+  report.decision = sell;
+  if (sell.decision !== DECISION.EXECUTE) {
+    if (sell.decision === DECISION.NEEDS_REVIEW) report.alerts.push("VAR_REVIEW_REQUIRED");
+    return report;
+  }
+  let quote;
+  try { quote = await actors.swap.quote(sell.tinybars); } catch (e) { report.alerts.push(`QUOTE_FAILED: ${e.message}`); return report; }
+  const q = checkQuote(quote, sell.tinybars, poolPrice, loan.debtUsdc, rules.maxSlippageBps);
+  report.plan.quote = { usdc: quote, ...q };
+  if (!q.ok) { report.alerts.push(`SLIPPAGE_TOO_HIGH_${q.slippageBps}bps`); return report; }
+
+  if (!execute) { report.action = { kind: "DROP_DEEP", tinybars: sell.tinybars, usd: sell.amountUsd, sent: false }; return report; }
+  const r = await sendAndConfirm(
+    () => actors.poolAsAgent.guardianDeleverage(user, sell.tinybars, q.minUsdcRepaid),
+    config.mirrorUrl, config.spec.mirrorConfirmTimeoutMs,
+  );
+  if (r.ok) return finish(ctx, report, wallet, { kind: "DROP_DEEP", tinybars: sell.tinybars, usd: sell.amountUsd, ...r }, user);
+  report.alerts.push(`DROP_DEEP_FAILED: ${r.error}`, "CLEARANCE_FAILED_ALERT_USER");
+  return report;
+}
+
+/** After a sent action: record it (caps, cooldown), track confirmation, re-read the loan (SPEC §10). */
+async function finish(ctx, report, wallet, action, user) {
+  const time = nowSec();
+  recordAction(wallet, { time, usd: action.usd, kind: action.kind, txHash: action.txHash, tinybars: action.tinybars });
+  if (!action.mirror?.confirmed) {
+    wallet.unconfirmed.push({ txHash: action.txHash, time });
+    report.alerts.push(`MIRROR_${action.mirror?.reason ?? "UNCONFIRMED"}`);
+  }
+  saveState(ctx.state, ctx.statePath);
+
+  const after = await readLoanFor(ctx.readers, user);
+  const confirmScore = (ctx.config.rescue.confirmScoreBps * 10n ** 18n) / 10_000n;
+  action.scoreAfter = after.ok ? after.healthFactor : null;
+  action.rescueConfirmed = after.ok && after.healthFactor >= confirmScore;
+  if (!action.rescueConfirmed && !report.decision?.capped) report.alerts.push("RESCUE_NOT_CONFIRMED");
+  report.action = { ...action, sent: true };
+  return report;
+}

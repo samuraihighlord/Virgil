@@ -22,6 +22,7 @@ export function createReaders(config) {
     staticNetwork: true, batchMaxCount: 1,
   });
   return {
+    testnet, // provider, reused by signers (actions) so everything shares one connection
     spec: config.spec,
     supraPairId: config.supraPairId,
     adapter: new ethers.Contract(config.adapterAddress, ADAPTER_ABI, testnet),

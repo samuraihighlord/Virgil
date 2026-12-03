@@ -9,7 +9,9 @@
     "heartbeat:once": "node scripts/chainlink-heartbeat.js --once",
     "test": "node --test \"test/**/*.test.js\"",
     "prices": "node scripts/prices.js",
-    "judge": "node scripts/judge.js"
+    "judge": "node scripts/judge.js",
+    "setup:loan": "node scripts/setup-demo-loan.js",
+    "rescue": "node scripts/rescue-once.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

@@ -25,3 +25,6 @@ npm-debug.log*
 .DS_Store
 .vscode/
 .idea/
+
+# --- Virgil agent saved state (SPEC §16), local only ---
+agent/data/
