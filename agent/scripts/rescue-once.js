@@ -8,8 +8,11 @@ import { ethers } from "ethers";
 import { loadConfig, loadKeys } from "../src/config.js";
 import { createReaders } from "../src/readers/index.js";
 import { createActors, clearanceTick } from "../src/actions.js";
-import { loadState } from "../src/state.js";
+import { loadState, walletState } from "../src/state.js";
 import { format18 } from "../src/units.js";
+import { createHcsClient } from "../src/hcs.js";
+import { reportTick, walletIdOf } from "../src/reporter.js";
+import { buildMessage, shouldPost } from "../src/matchReport.js";
 
 const execute = process.argv.includes("--execute");
 const addrArg = process.argv.slice(2).find((a) => a.startsWith("0x"));
@@ -48,3 +51,26 @@ if (r.action) {
   if (r.action.txHash) console.log(`HashScan:  https://hashscan.io/testnet/transaction/${r.action.txHash}`);
 }
 console.log(`Alerts:    ${r.alerts.length ? r.alerts.join(", ") : "—"}`);
+
+// ── Match Report (SPEC §11): post on a state change or an action ─────────────
+const walletId = await walletIdOf(config.mirrorUrl, user);
+if (!execute) {
+  const would = shouldPost(walletState(state, user).lastPosted, r);
+  console.log(`\nMatch Report (dry run, ${would ? "WOULD post" : "no post: same state, no action"}):`);
+  console.log(buildMessage(r, walletId));
+} else if (!config.hcsTopicId) {
+  console.log("\nMatch Report: HCS_TOPIC_ID not set — run `npm run topic:create` first. (Not posted.)");
+} else {
+  const hcs = createHcsClient(keys);
+  try {
+    const out = await reportTick({ config, state, hcs, execute, statePath: undefined }, r, walletId);
+    for (const s of out.sent) {
+      console.log(`\nMatch Report posted: topic ${s.topicId} #${s.sequenceNumber}` +
+        `  https://hashscan.io/testnet/topic/${s.topicId}`);
+    }
+    if (!out.queued && !out.sent.length) console.log("\nMatch Report: no post (same state, no action).");
+    if (out.failed) console.log(`\nMatch Report: send FAILED (${out.error}); ${out.pending} queued for retry.`);
+  } finally {
+    hcs.client.close();
+  }
+}

@@ -84,6 +84,9 @@ export function loadConfig(env) {
     supraPairId: BigInt(required(env, "SUPRA_HBAR_USD_PAIR_ID", /^\d+$/)),
     mirrorUrl: required(env, "HEDERA_MIRROR_NODE_URL", /^https:\/\/\S+[^/]$/),
     swapAddress: required(env, "MOCK_SWAP_ADDRESS", ADDRESS),
+    // Match Report topic (SPEC §11). Optional at load so `create-topic` can run before it exists;
+    // the reporter refuses to post without it.
+    hcsTopicId: env.HCS_TOPIC_ID && /^0\.0\.\d+$/.test(env.HCS_TOPIC_ID) ? env.HCS_TOPIC_ID : null,
     spec: SPEC,
     rescue: RESCUE,
     rules: RULES,
@@ -100,6 +103,7 @@ const withPrefix = (k) => (k.startsWith("0x") ? k : `0x${k}`);
 export function loadKeys(env = process.env) {
   if (!env.AGENT_PRIVATE_KEY) dotenv.config({ path: ENV_PATH, quiet: true });
   return Object.freeze({
+    agentAccountId: required(env, "AGENT_ACCOUNT_ID", /^0\.0\.\d+$/), // signs HCS messages (native Hedera)
     borrower: withPrefix(required(env, "BORROWER_PRIVATE_KEY", KEY)),
     agent: withPrefix(required(env, "AGENT_PRIVATE_KEY", KEY)),     // guardian (Drop Deep)
     reserve: withPrefix(required(env, "RESERVE_PRIVATE_KEY", KEY)), // The Bench
