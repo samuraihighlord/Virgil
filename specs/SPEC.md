@@ -112,6 +112,21 @@
 | `REAL_DROP` | Under Pressure | Pool score < 1.3 + prices agree + fresh | Clearance (within Discipline Rules) |
 | `CALM` | Holding the Line | Pool score ≥ 1.3 + prices agree | Watch |
 - Priority: **FROZEN > SUSPICIOUS > REAL_DROP > CALM.** Price checks run on every check, whatever the score.
+- **Judge rules in detail** (implemented in `agent/src/judge.js`):
+  - **FROZEN also if** the loan (pool) or the protocol price can't be read, or the protocol
+    timestamp is > 60 s in the future (broken data).
+  - Reference (SaucerSwap) unavailable → gap can't be measured → **SUSPICIOUS** (not FROZEN),
+    unless a §4.5 fault already makes it FROZEN.
+  - Boundaries: gap exactly 2.00% → agree; exactly 10.00% → SUSPICIOUS; Supra exactly 6.00% → OK.
+  - **Allowed actions:** FROZEN, CALM, or SUSPICIOUS with score ≥ 1.3 → `NONE`;
+    SUSPICIOUS 1.1 ≤ score < 1.3 → `BENCH_WITH_REVIEW`; SUSPICIOUS < 1.1 → `BENCH_EMERGENCY`;
+    REAL_DROP → `CLEARANCE` (flag `emergency` if < 1.1, so §8 skips VAR Review up to max per action).
+  - **No debt:** nothing to protect → allowed `NONE`. The state still reports price faults
+    (FROZEN/SUSPICIOUS) for the Match Report and referee feed; otherwise CALM.
+  - **FROZEN exit:** a *valid* check = one that would not be FROZEN on its own. While FROZEN,
+    Virgil stays FROZEN until 3 valid checks in a row (count shown as 1/3, 2/3); the 3rd one exits
+    to whatever state it computes. Any FROZEN-worthy check resets the count to 0.
+  - **Band** (for check intervals §9): HOLDING ≥ 1.5 · WATCH 1.3–1.5 · ACT < 1.3 · EMERGENCY < 1.1 · CONCEDED < 1.0.
 - Reason for Bench in SUSPICIOUS: the pool trusts Chainlink, so a fake *low* price can still
   liquidate the user. Adding collateral sells nothing at the bad price, so it is safe; Drop Deep is not.
 
@@ -262,7 +277,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | SaucerSwap read fails / times out (10 s) / low liquidity | Treated as missing → SUSPICIOUS |
 | Supra read fails or stale | Skip the coarse check, log it |
 | Adapter or pool read fails | FROZEN |
-| Price zero/negative, debt zero, any divide-by-zero | Guarded before maths; zero price → FROZEN, zero debt → CALM |
+| Price zero/negative, debt zero, any divide-by-zero | Guarded before maths; zero price → FROZEN, zero debt → allowed NONE (§6) |
 | RPC rate limit (Hashio, testnet or mainnet) | Retry with backoff; counts as failed read if still failing |
 | Transaction reverts | Log, alert, try next Clearance option (§7) |
 | Receipt/mirror node not confirmed in time | Status UNKNOWN → no new action for that wallet until confirmed |
