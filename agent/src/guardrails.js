@@ -34,7 +34,7 @@ const min = (a, b) => (a < b ? a : b);
  * @param now      unix seconds (number)
  * @param rules    RULES from config.js
  */
-export function checkRules({ verdict, amountUsd, history, agentBalanceTinybars, now, rules }) {
+export function checkRules({ verdict, amountUsd, history, agentBalanceTinybars, now, rules, approval = null }) {
   const blocked = (reason) => ({ decision: DECISION.BLOCKED, amountUsd: 0n, capped: false, reason });
 
   // 1. Is any action allowed by the state at all?
@@ -56,7 +56,13 @@ export function checkRules({ verdict, amountUsd, history, agentBalanceTinybars, 
   const capped = allowedUsd < amountUsd;
 
   // 5. Who has to approve?
+  // A valid human approval (review.js) turns NEEDS_REVIEW into EXECUTE, capped at the approved amount.
+  const approved = (reason) => {
+    const usd = min(allowedUsd, approval.amountUsd);
+    return { decision: DECISION.EXECUTE, amountUsd: usd, capped: usd < amountUsd, reason: "APPROVED_BY_USER", approvalId: approval.id, wouldHaveBeen: reason };
+  };
   if (verdict.allowed === ALLOWED.BENCH_WITH_REVIEW) {
+    if (approval) return approved("SUSPICIOUS_PRICES_NEED_REVIEW");
     return { decision: DECISION.NEEDS_REVIEW, amountUsd: allowedUsd, capped, reason: "SUSPICIOUS_PRICES_NEED_REVIEW" };
   }
   if (verdict.allowed === ALLOWED.BENCH_EMERGENCY) {
@@ -64,6 +70,7 @@ export function checkRules({ verdict, amountUsd, history, agentBalanceTinybars, 
   }
   // CLEARANCE (REAL_DROP)
   if (!verdict.emergency && allowedUsd > rules.reviewAboveUsd) {
+    if (approval) return approved("ABOVE_REVIEW_THRESHOLD");
     return { decision: DECISION.NEEDS_REVIEW, amountUsd: allowedUsd, capped, reason: "ABOVE_REVIEW_THRESHOLD" };
   }
   return {

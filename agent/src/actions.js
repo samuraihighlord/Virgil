@@ -11,6 +11,12 @@ import { benchTinybars, dropDeepTinybars, tinybarsToUsd, usdToTinybarsFloor, cap
 import { checkRules, DECISION } from "./guardrails.js";
 import { walletState, recordAction, saveState } from "./state.js";
 import { confirmOnMirror } from "./mirror.js";
+import { openReview, resolveReview, supersedeByEmergency, approvalFor, takeDecision, REVIEW } from "./review.js";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Where the dashboard drops VAR Review decisions (agent/data/decisions). */
+export const DEFAULT_DECISIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../data/decisions");
 
 const WEIBAR_PER_TINYBAR = 10n ** 10n; // JSON-RPC value (18 dec) vs EVM msg.value (8 dec), SPEC §2
 
@@ -85,6 +91,18 @@ export async function clearanceTick(ctx, user) {
   wallet.memory = verdict.memory;
   persist();
   Object.assign(report, { prices, loan, verdict });
+
+  // 1b. VAR Review housekeeping (SPEC §8): apply the human's decision / the clock / Emergency.
+  const decisionsDir = ctx.decisionsDir ?? DEFAULT_DECISIONS_DIR;
+  if (wallet.review) {
+    const d = wallet.review.status === REVIEW.PENDING ? takeDecision(decisionsDir, wallet.review.id) : null;
+    report.reviewEvent = resolveReview(wallet.review, d, report.time);
+    if (verdict.emergency) report.reviewEvent = supersedeByEmergency(wallet.review) ?? report.reviewEvent;
+    persist();
+  }
+  const approval = approvalFor(wallet.review, verdict, report.time);
+  report.review = wallet.review ?? null;
+
   if (verdict.allowed === ALLOWED.NONE) {
     report.decision = { decision: DECISION.BLOCKED, reason: `STATE_${verdict.state}_ALLOWS_NONE` };
     return report;
@@ -102,9 +120,27 @@ export async function clearanceTick(ctx, user) {
   // Plan an action of `tinybars`, apply Discipline Rules, shrink to caps.
   const decide = (tinybars) => {
     const amountUsd = tinybarsToUsd(tinybars, priceForCaps);
-    const d = checkRules({ verdict, amountUsd, history: wallet, agentBalanceTinybars: agentBalance, now: nowSec(), rules });
+    const d = checkRules({ verdict, amountUsd, history: wallet, agentBalanceTinybars: agentBalance, now: nowSec(), rules, approval });
     const finalTinybars = d.capped ? usdToTinybarsFloor(d.amountUsd, priceForCaps) : tinybars;
     return { ...d, tinybars: finalTinybars };
+  };
+
+  // NEEDS_REVIEW → open (or keep) a VAR Review; no answer = no action. BLOCKED → just report.
+  const needsReviewOrBlocked = (rep, d, kind) => {
+    if (d.decision === DECISION.NEEDS_REVIEW) {
+      const { review, created } = openReview(wallet, {
+        now: rep.time, verdict, kind, tinybars: d.tinybars, amountUsd: d.amountUsd, timeoutSec: rules.reviewTimeoutSec,
+      });
+      rep.review = review;
+      rep.reviewCreated = created;
+      rep.alerts.push("VAR_REVIEW_REQUIRED");
+      persist();
+    }
+    return rep;
+  };
+  // An executed action that used an approval consumes it (one use only).
+  const useApproval = (d) => {
+    if (d.approvalId && wallet.review?.id === d.approvalId) { wallet.review.status = REVIEW.USED; report.approvalUsed = true; }
   };
 
   // 2. The Bench (allowed in every non-NONE state).
@@ -112,10 +148,7 @@ export async function clearanceTick(ctx, user) {
   const bench = decide(benchNeed);
   report.plan = { benchTinybars: benchNeed, poolPrice, priceForCaps };
   report.decision = bench;
-  if (bench.decision !== DECISION.EXECUTE) {
-    if (bench.decision === DECISION.NEEDS_REVIEW) report.alerts.push("VAR_REVIEW_REQUIRED");
-    return report; // NEEDS_REVIEW (no dashboard yet → no answer = no action) or BLOCKED
-  }
+  if (bench.decision !== DECISION.EXECUTE) return needsReviewOrBlocked(report, bench, "BENCH");
 
   const reserveBalance = await balanceTinybars(readers.testnet, actors.reserve.address).catch(() => 0n);
   const benchAffordable = reserveBalance >= bench.tinybars + rules.benchFeeMarginTinybars;
@@ -127,7 +160,7 @@ export async function clearanceTick(ctx, user) {
       () => actors.poolAsReserve.depositFor(user, { value: bench.tinybars * WEIBAR_PER_TINYBAR }),
       config.mirrorUrl, config.spec.mirrorConfirmTimeoutMs,
     );
-    if (r.ok) return finish(ctx, report, wallet, { kind: "BENCH", tinybars: bench.tinybars, usd: bench.amountUsd, ...r }, user);
+    if (r.ok) { useApproval(bench); return finish(ctx, report, wallet, { kind: "BENCH", tinybars: bench.tinybars, usd: bench.amountUsd, ...r }, user); }
     report.alerts.push(`BENCH_FAILED: ${r.error}`);
   } else {
     report.alerts.push("BENCH_RESERVE_TOO_LOW");
@@ -144,10 +177,7 @@ export async function clearanceTick(ctx, user) {
   const sell = decide(sellNeed);
   report.plan.dropDeepTinybars = sellNeed;
   report.decision = sell;
-  if (sell.decision !== DECISION.EXECUTE) {
-    if (sell.decision === DECISION.NEEDS_REVIEW) report.alerts.push("VAR_REVIEW_REQUIRED");
-    return report;
-  }
+  if (sell.decision !== DECISION.EXECUTE) return needsReviewOrBlocked(report, sell, "DROP_DEEP");
   let quote;
   try { quote = await actors.swap.quote(sell.tinybars); } catch (e) { report.alerts.push(`QUOTE_FAILED: ${e.message}`); return report; }
   const q = checkQuote(quote, sell.tinybars, poolPrice, loan.debtUsdc, rules.maxSlippageBps);
@@ -159,7 +189,7 @@ export async function clearanceTick(ctx, user) {
     () => actors.poolAsAgent.guardianDeleverage(user, sell.tinybars, q.minUsdcRepaid),
     config.mirrorUrl, config.spec.mirrorConfirmTimeoutMs,
   );
-  if (r.ok) return finish(ctx, report, wallet, { kind: "DROP_DEEP", tinybars: sell.tinybars, usd: sell.amountUsd, ...r }, user);
+  if (r.ok) { useApproval(sell); return finish(ctx, report, wallet, { kind: "DROP_DEEP", tinybars: sell.tinybars, usd: sell.amountUsd, ...r }, user); }
   report.alerts.push(`DROP_DEEP_FAILED: ${r.error}`, "CLEARANCE_FAILED_ALERT_USER");
   return report;
 }

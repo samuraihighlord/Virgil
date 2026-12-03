@@ -1,0 +1,11 @@
+{
+  "name": "virgil-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local dashboard for Virgil: score, prices, state, Match Report feed, VAR Review",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "start:drills": "node server.js --drills"
+  }
+}

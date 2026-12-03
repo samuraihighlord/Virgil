@@ -19,7 +19,12 @@ const ACTION_CODE = { BENCH: "BENCH_ADD_COLLATERAL", DROP_DEEP: "DROP_DEEP_DELEV
 
 /** Approval field (SPEC §11). */
 function approvalOf(report) {
-  if (report.action?.sent) return report.decision?.reason === "EMERGENCY_OVERRIDE" ? "AUTO_EMERGENCY" : "AUTO";
+  if (report.action?.sent) {
+    if (report.approvalUsed) return "APPROVED";
+    return report.decision?.reason === "EMERGENCY_OVERRIDE" ? "AUTO_EMERGENCY" : "AUTO";
+  }
+  if (report.reviewEvent === "REJECTED") return "REJECTED";
+  if (report.reviewEvent === "TIMEOUT") return "TIMEOUT";
   if (report.decision?.decision === "NEEDS_REVIEW") return "PENDING_REVIEW";
   return "N/A";
 }
@@ -96,6 +101,7 @@ export function buildMessage(report, walletId, reason = templateReason(report)) 
 /** SPEC §11: post on a state change or an action — not on every check. */
 export function shouldPost(lastPosted, report) {
   if (report.action?.sent) return true;
+  if (report.reviewCreated || report.reviewEvent === "REJECTED" || report.reviewEvent === "TIMEOUT") return true; // review opened/closed
   if (!report.verdict) return false;
   return lastPosted?.state !== report.verdict.state;
 }

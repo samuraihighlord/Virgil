@@ -19,6 +19,7 @@ import { reportTick, walletIdOf } from "../src/reporter.js";
 import { defaultIntervals, validateIntervals } from "../src/schedule.js";
 import { runLoop } from "../src/loop.js";
 import { format18 } from "../src/units.js";
+import { snapshotOf, writeStatus } from "../src/status.js";
 
 const flag = (name) => process.argv.includes(`--${name}`);
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -41,6 +42,7 @@ const wallets = (opt("wallets") ?? new ethers.Wallet(keys.borrower).address)
 const state = loadState();
 const hcs = execute ? createHcsClient(keys) : null;
 const ids = new Map();
+const latest = {}; // last report per wallet, for the dashboard (agent/data/status.json)
 
 const stamp = () => new Date().toISOString().slice(11, 19);
 const log = (line) => console.log(`[${stamp()}] ${line}`);
@@ -67,6 +69,13 @@ async function tick(user) {
     for (const s of out.sent) log(`Match Report #${s.sequenceNumber} posted to ${s.topicId}`);
     if (out.failed) log(`Match Report send failed (${out.error}); ${out.pending} queued`);
   }
+  if (r.review?.status === "PENDING") log(`VAR REVIEW open: ${r.review.kind} $${format18(r.review.amountUsd, 2)} — approve on the dashboard (expires in ${r.review.expiresAt - r.time}s)`);
+  if (r.reviewEvent) log(`VAR REVIEW ${r.reviewEvent}`);
+  latest[user] = snapshotOf(r);
+  try {
+    writeStatus({ updatedAt: Math.floor(Date.now() / 1000), mode: execute ? "LIVE" : "DRY_RUN", intervals,
+      topicId: config.hcsTopicId, wallets: latest, walletIds: Object.fromEntries(ids) });
+  } catch (err) { log(`status write failed: ${err.message}`); } // dashboard only; never fatal
   return r;
 }
 

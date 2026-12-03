@@ -117,5 +117,6 @@ export function loadKeys(env = process.env) {
     borrower: withPrefix(required(env, "BORROWER_PRIVATE_KEY", KEY)),
     agent: withPrefix(required(env, "AGENT_PRIVATE_KEY", KEY)),     // guardian (Drop Deep)
     reserve: withPrefix(required(env, "RESERVE_PRIVATE_KEY", KEY)), // The Bench
+    operator: withPrefix(required(env, "HEDERA_OPERATOR_KEY", KEY)), // owns the OracleAdapter (DEMO drills)
   });
 }
