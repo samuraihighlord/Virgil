@@ -12,7 +12,7 @@ function num(value, digits) {
   if (value === null || value === undefined) return null;
   if (value === MAX_UINT) return null; // "no debt" score
   const scale = 10n ** BigInt(18 - digits);
-  return Number(value / scale) / 10 ** digits;
+  return Number((value + scale / 2n) / scale) / 10 ** digits; // round half up (was truncating: 1.2564 → 1.25)
 }
 
 const ACTION_CODE = { BENCH: "BENCH_ADD_COLLATERAL", DROP_DEEP: "DROP_DEEP_DELEVERAGE" };
@@ -71,7 +71,7 @@ export function templateReason(report) {
  * Build the SPEC §11 message (v4). Always < 1024 bytes: `reason` is truncated if needed.
  * @param walletId  "0.0.x" if known, else the EVM address
  */
-export function buildMessage(report, walletId, reason = templateReason(report)) {
+export function buildMessage(report, walletId, reason = templateReason(report), reasonBy = "template") {
   const v = report.verdict;
   const p = report.prices;
   const msg = {
@@ -91,6 +91,7 @@ export function buildMessage(report, walletId, reason = templateReason(report)) 
     amountUsd: report.action?.sent ? num(report.action.usd, 2) : null,
     approval: approvalOf(report),
     reason,
+    reasonBy, // "llm" or "template" (SPEC §11)
     codes: (v?.reasons ?? []).slice(0, 4).map((c) => c.slice(0, 40)),
     tx: report.action?.txHash ?? null,
     demoMode: Boolean(v?.demoMode),

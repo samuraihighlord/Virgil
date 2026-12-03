@@ -151,6 +151,11 @@
 | Max slippage (Drop Deep) | 1% |
 | Agent wallet low-fee alert | < 20 HBAR |
 - The **LLM never decides or sets amounts.** Rules decide; the LLM only writes the reason.
+  It runs AFTER the decision and any action (model `claude-haiku-5-5`, effort low, 10 s timeout,
+  1 retry); its text goes only into the Match Report `reason`, which no decision code reads.
+  It receives only the decision facts (no keys, no addresses, no tx hashes). Its sentence is
+  published only if it is one line, ≤ 220 characters, and every number in it matches a fact;
+  otherwise the template sentence is used (§16).
 - If a VAR Review is pending and the pool score falls below 1.1, the Emergency override applies
   immediately (the pending review is closed as `TIMEOUT`, logged).
 - **Effective limits = the SMALLEST of:** these rules × the Earned Power level multiplier (§18.5),
@@ -189,10 +194,11 @@
   "prices":{"chainlink":0,"saucerswap":0,"supra":null},
   "gapPct":0.4, "state":"REAL_DROP", "action":"BENCH_ADD_COLLATERAL",
   "amountUsd":42.5, "approval":"AUTO|APPROVED|REJECTED|TIMEOUT|N/A",
-  "reason":"one sentence", "tx":"0.0.x@seconds.nanos", "demoMode":false }
+  "reason":"one sentence", "reasonBy":"llm|template", "tx":"0.0.x@seconds.nanos", "demoMode":false }
 ```
 - HCS limit is 1024 bytes per message (larger messages are split into chunks, each a separate
   transaction). Keep each Match Report **under 1024 bytes**; truncate `reason` if needed.
+- `reasonBy` says who wrote the sentence: `llm` or `template` (fallback, §16).
 - `demoMode` marks drills honestly.
 
 ## 12. Demo scenarios (also tests)

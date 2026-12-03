@@ -4,6 +4,7 @@
 // - Never throws.
 
 import { buildMessage, shouldPost } from "./matchReport.js";
+import { writeReason } from "./reason.js";
 import { submitMessage } from "./hcs.js";
 import { saveState, walletState } from "./state.js";
 
@@ -30,7 +31,12 @@ export async function reportTick(ctx, report, walletId) {
   let queued = false;
 
   if (shouldPost(wallet.lastPosted, report)) {
-    state.outbox.push({ topicId: config.hcsTopicId, text: buildMessage(report, walletId), createdAt: report.time });
+    // Template first (always available), then try the LLM sentence; any failure keeps the template (SPEC §16).
+    const draft = JSON.parse(buildMessage(report, walletId));
+    const llm = await writeReason(ctx.reasoner ?? null, draft, report);
+    if (llm.error && ctx.reasoner) ctx.log?.(`LLM reason unavailable (${llm.error}); using template`);
+    const text = llm.text ? buildMessage(report, walletId, llm.text, "llm") : buildMessage(report, walletId);
+    state.outbox.push({ topicId: config.hcsTopicId, text, createdAt: report.time });
     wallet.lastPosted = { state: report.verdict?.state ?? null, time: report.time };
     queued = true;
     if (ctx.execute) saveState(state, ctx.statePath); // queued before sending = durable

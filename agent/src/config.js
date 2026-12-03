@@ -65,6 +65,16 @@ export const INTERVALS = Object.freeze({
   wakePct:  { default: 3, min: 1, max: 10 },           // move that triggers an immediate check
 });
 
+// ── LLM reason writer (SPEC §8, §11, §16) — writes text only, never decides ──
+export const LLM = Object.freeze({
+  model: "claude-haiku-5-5", // chosen by the author (current Haiku)
+  effort: "low",        // one sentence: no deep reasoning needed
+  maxTokens: 4000,      // headroom for adaptive thinking; the reply itself is ~50 tokens
+  timeoutMs: 10_000,    // per attempt
+  maxRetries: 1,        // worst case ~20 s, always AFTER the action
+  maxChars: 220,        // longer replies → template
+});
+
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /** Read a required env var, or throw. */

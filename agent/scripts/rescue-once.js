@@ -13,6 +13,7 @@ import { format18 } from "../src/units.js";
 import { createHcsClient } from "../src/hcs.js";
 import { reportTick, walletIdOf } from "../src/reporter.js";
 import { buildMessage, shouldPost } from "../src/matchReport.js";
+import { createReasoner } from "../src/reason.js";
 
 const execute = process.argv.includes("--execute");
 const addrArg = process.argv.slice(2).find((a) => a.startsWith("0x"));
@@ -63,7 +64,7 @@ if (!execute) {
 } else {
   const hcs = createHcsClient(keys);
   try {
-    const out = await reportTick({ config, state, hcs, execute, statePath: undefined }, r, walletId);
+    const out = await reportTick({ config, state, hcs, execute, statePath: undefined, reasoner: createReasoner(), log: console.log }, r, walletId);
     for (const s of out.sent) {
       console.log(`\nMatch Report posted: topic ${s.topicId} #${s.sequenceNumber}` +
         `  https://hashscan.io/testnet/topic/${s.topicId}`);

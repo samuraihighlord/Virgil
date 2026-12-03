@@ -42,6 +42,12 @@ test("messages always fit in one HCS chunk (< 1024 bytes); long reasons are trun
   assert.ok(Buffer.byteLength(buildMessage(rescue, "0.0.1234")) <= 1024);
 });
 
+test("numbers are rounded, not truncated (scenario B run: 1.2564 must show 1.26)", () => {
+  const b = { ...rescue, action: null, decision: { decision: "BLOCKED" }, verdict: { ...rescue.verdict, score: 12564n * E18 / 10000n } };
+  assert.match(templateReason(b), /score 1\.26/);
+  assert.equal(JSON.parse(buildMessage(b, "0.0.1")).score, 1.2564);
+});
+
 test("no-debt score (max uint) is logged as null, not a giant number", () => {
   const calm = { ...rescue, action: null, decision: { decision: "BLOCKED" },
     verdict: { ...rescue.verdict, state: "CALM", score: 2n ** 256n - 1n, refScore: null } };

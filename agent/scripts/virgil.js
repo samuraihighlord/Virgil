@@ -20,6 +20,7 @@ import { defaultIntervals, validateIntervals } from "../src/schedule.js";
 import { runLoop } from "../src/loop.js";
 import { format18 } from "../src/units.js";
 import { snapshotOf, writeStatus } from "../src/status.js";
+import { createReasoner } from "../src/reason.js";
 
 const flag = (name) => process.argv.includes(`--${name}`);
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -41,6 +42,7 @@ const wallets = (opt("wallets") ?? new ethers.Wallet(keys.borrower).address)
   .split(",").map((a) => ethers.getAddress(a.trim()));
 const state = loadState();
 const hcs = execute ? createHcsClient(keys) : null;
+const reasoner = createReasoner(); // null without ANTHROPIC_API_KEY → template reasons
 const ids = new Map();
 const latest = {}; // last report per wallet, for the dashboard (agent/data/status.json)
 
@@ -65,7 +67,7 @@ async function tick(user) {
     (r.alerts.length ? ` · ALERTS: ${r.alerts.join(", ")}` : ""));
   if (execute) {
     if (!ids.has(user)) ids.set(user, await walletIdOf(config.mirrorUrl, user));
-    const out = await reportTick({ config, state, hcs, execute }, r, ids.get(user));
+    const out = await reportTick({ config, state, hcs, execute, reasoner, log }, r, ids.get(user));
     for (const s of out.sent) log(`Match Report #${s.sequenceNumber} posted to ${s.topicId}`);
     if (out.failed) log(`Match Report send failed (${out.error}); ${out.pending} queued`);
   }
@@ -86,6 +88,7 @@ async function glance() {
 }
 
 log(`Virgil starting · ${execute ? "LIVE (--execute)" : "DRY RUN"} · wallets ${wallets.join(", ")}`);
+log(`Reasons: ${reasoner ? "LLM (claude-haiku-5-5), template fallback" : "template (no ANTHROPIC_API_KEY)"}`);
 log(`Intervals: calm ${intervals.calm}s · watch ${intervals.watch}s · pressure ${intervals.pressure}s · ` +
   `frozen ${intervals.frozen}s · wake-up ${intervals.wakeOn ? `≥ ${intervals.wakePct}% every 30s` : "off"}`);
 
