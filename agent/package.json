@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "heartbeat": "node scripts/chainlink-heartbeat.js",
-    "heartbeat:once": "node scripts/chainlink-heartbeat.js --once"
+    "heartbeat:once": "node scripts/chainlink-heartbeat.js --once",
+    "test": "node --test \"test/**/*.test.js\"",
+    "prices": "node scripts/prices.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

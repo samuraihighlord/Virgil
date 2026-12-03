@@ -1,0 +1,44 @@
+// readAll(): reads all three price sources at once. NEVER throws (SPEC §16):
+// each source is wrapped in a timeout; any failure becomes { ok: false, error }.
+
+import { ethers } from "ethers";
+import { ADAPTER_ABI, readProtocol } from "./protocol.js";
+import { POOL_ABI, readSaucerSwap } from "./saucerswap.js";
+import { SUPRA_ABI, readSupra } from "./supra.js";
+import { safeRead } from "./result.js";
+import { nowSec } from "../units.js";
+
+/**
+ * Build providers and contracts once from config.
+ * staticNetwork: skip repeated chain detection (and its retry loop if an RPC is down).
+ * batchMaxCount 1: SaucerSwap docs' workaround for Hedera relays with ethers v6.
+ */
+export function createReaders(config) {
+  const testnet = new ethers.JsonRpcProvider(config.testnetRpcUrl, config.spec.testnetChainId, {
+    staticNetwork: true, batchMaxCount: 1,
+  });
+  const mainnet = new ethers.JsonRpcProvider(config.mainnetRpcUrl, config.spec.mainnetChainId, {
+    staticNetwork: true, batchMaxCount: 1,
+  });
+  return {
+    spec: config.spec,
+    supraPairId: config.supraPairId,
+    adapter: new ethers.Contract(config.adapterAddress, ADAPTER_ABI, testnet),
+    saucerswapPool: new ethers.Contract(config.saucerswapPoolAddress, POOL_ABI, mainnet),
+    supra: new ethers.Contract(config.supraAddress, SUPRA_ABI, testnet),
+  };
+}
+
+/**
+ * Read every source in parallel.
+ * @returns { protocol, reference, supra, readAt } — each a reader result
+ */
+export async function readAll(readers) {
+  const t = readers.spec.readTimeoutMs;
+  const [protocol, reference, supra] = await Promise.all([
+    safeRead("protocol", () => readProtocol(readers.adapter), t),
+    safeRead("saucerswap", () => readSaucerSwap(readers.saucerswapPool, readers.spec), t),
+    safeRead("supra", () => readSupra(readers.supra, readers.supraPairId), t),
+  ]);
+  return { protocol, reference, supra, readAt: nowSec() };
+}

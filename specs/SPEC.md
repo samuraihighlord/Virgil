@@ -48,8 +48,11 @@
   Heartbeat log: max gap so far **44 min** (2026-12-02, 3 updates). Interim limit 66 min assumes a
   1 h heartbeat — replace with measured max gap + 10% and note the evidence in §15.
 - **SaucerSwap V2:** price = (sqrtPriceX96 / 2^96)² adjusted for decimals (WHBAR 8, USDC 6; check
-  which token is token0). Valid only if pool `liquidity()` ≥ **5 × 10^13** (10% of the 5.13 × 10^14
-  observed on 2026-12-03). Below that → not valid (§4.1).
+  which token is token0). Valid only if the pool is **deep**: it must take **≥ $1,000** of trading
+  to move its price by 1% (computed from `liquidity()` and `slot0`). Below that → not valid (§4.1).
+  Reason: raw `liquidity()` only counts in-range money and swung 10× in one day (5.13 × 10^14 →
+  5.0 × 10^13 while price moved ~4%); depth in USD is stable and readable. Observed 2026-12-03:
+  ≈ $56,000 (morning) and ≈ $5,500 (night) per 1%. Faking a 2% move would cost > $2,000.
   First read 2026-12-03: **$0.049965** vs Chainlink $0.04984 (0.25% apart).
 - **Supra:** testnet settings are **1 h frequency, 5% deviation** (Supra docs), so it can be up to 5%
   off for up to an hour. It is a **coarse** check only (§4.2). `time` is in **milliseconds**;
@@ -200,7 +203,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Pyth no longer supports Hedera testnet (Core upgrade, Aug 2026) | Protocol oracle is Chainlink (push, no keys) |
 | SaucerSwap V3 order book empty/down (testnet 503; mainnet 36% spread) | Use SaucerSwap V2 AMM pool price on mainnet (read-only) |
 | SaucerSwap QuoterV2 blacklisted on Hashio mainnet relay | Read pool `slot0` + `liquidity` directly |
-| Pool spot price can be pushed by one big trade | Liquidity minimum (§3); Supra 6% cross-check; Chainlink must also agree within 2% to act |
+| Pool spot price can be pushed by one big trade | Depth minimum: ≥ $1,000 per 1% move (§3); Supra 6% cross-check; Chainlink must also agree within 2% to act |
 | Testnet SaucerSwap pools don't track real price | Witness reads from mainnet; Drop Deep uses labelled mock swap (§2) |
 | Supra testnet: 5% deviation, 1 h frequency | Coarse check only (6%), optional (§4.2) |
 | Supra timestamps in milliseconds | Convert in the one conversion function; unit test |
@@ -246,7 +249,7 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - [x] Confirm the Chainlink address.
 - [ ] Measure the Chainlink heartbeat and record it here (so far: max gap 44 min, 3 updates, 2026-12-02).
 - [x] SaucerSwap price tracks real HBAR: V2 mainnet $0.049965 vs Chainlink $0.04984 (0.25%), 2026-12-03.
-- [ ] Re-check the SaucerSwap liquidity minimum after a few days of readings.
+- [ ] Re-check the SaucerSwap depth minimum ($1,000 per 1%) after a few days of readings.
 - [ ] Measured price gaps (evidence for the 2% threshold).
 - [ ] Fund reserve ≥ 500 HBAR, borrower ≥ 450 HBAR.
 - [ ] x402 on Hedera (optional, §17.1): unverified — check official docs before building.
