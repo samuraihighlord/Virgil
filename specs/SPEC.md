@@ -11,12 +11,19 @@
 ## 2. Test lending pool (/contracts)
 - Same functions as Aave/Bonzo: deposit, borrow, repay, withdraw, get account data.
   Reason: Virgil's adapter can later point at Bonzo with minimal change.
-- **Guardian role:** borrower approves Virgil's address. Virgil may:
-  - `guardianAddCollateral(user, amount)`: add collateral from Virgil's reserve (The Bench).
-  - `guardianDeleverage(user, collateralAmount, minDebtRepaid)`: withdraw collateral, swap
-    it to USDC and repay the user's debt **in one transaction** (Drop Deep).
-    Reverts if repaid < `minDebtRepaid` (slippage guard).
+- **The Bench = `depositFor(user)`** (Aave "onBehalfOf"): anyone may add HBAR to anyone's loan,
+  since it can only help. Virgil's **reserve wallet** calls it (SPEC §7).
+- **Guardian role:** borrower approves Virgil's agent address (`setGuardian`, `revokeGuardian`). Virgil may:
+  - `guardianDeleverage(user, tinybarsToSell, minUsdcRepaid)`: sell collateral via the mock swap
+    and repay the user's debt **in one transaction** (Drop Deep). Excess USDC is refunded to the user.
+  - On-chain guards (Virgil also refuses these): reverts if repaid < `minUsdcRepaid` (slippage),
+    if a DEMO drill is active, if price is 0, or if the score would **drop**.
   - Virgil can **never** receive the user's funds. Enforced on-chain, not by trust.
+- `liquidate(user)`: anyone, if score < 1.0 — repays all debt, takes collateral worth debt + **5%**.
+- **No interest** (demo numbers stay exact). Debt token = **MockUSDC**, a plain ERC-20 with 6 decimals
+  (not HTS, so no token association needed). Clearly labelled worthless.
+- **Units:** HBAR in **tinybars** inside contracts (8 decimals; Hedera's `msg.value`), price 18 decimals,
+  USDC 6 decimals, score 18 decimals. Scripts send value in weibars (× 10^10).
 - Swaps inside `guardianDeleverage` go through a **swap adapter**: a clearly labelled **mock swap**
   priced at the protocol (Chainlink) price, because testnet SaucerSwap pools don't track the real
   price. Mock swap applies a configurable fee/slippage so the §7 slippage guard is exercised.
@@ -106,7 +113,7 @@
   liquidate the user. Adding collateral sells nothing at the bad price, so it is safe; Drop Deep is not.
 
 ## 7. Clearance
-1. **The Bench:** `guardianAddCollateral` from Virgil's reserve wallet.
+1. **The Bench:** `depositFor(user)` from Virgil's reserve wallet.
 2. **Drop Deep** (REAL_DROP only): `guardianDeleverage`. Get a quote first; reduce the size
    or abort if expected slippage > the limit.
 3. **Alert user** if both fail.
@@ -202,7 +209,8 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 | Decimal mismatches | One conversion function + unit tests |
 | Virgil lacks permission for Drop Deep | Guardian role with atomic `guardianDeleverage` (§2) |
 | Fake low price liquidates user anyway | Bench allowed in SUSPICIOUS (§6) |
-| Hedera token association | Associate tokens with all wallets in setup |
+| Hedera token association | Test USDC is a plain ERC-20 (no association needed); associate any HTS tokens in setup |
+| Tinybars vs weibars (Hedera value units) | Contracts use tinybars; scripts × 10^10; checked by the pool smoke test |
 | Double rescue | Confirm, re-read, 60 s cooldown |
 | Human silent in a crash | Emergency override < 1.1 |
 | LLM hallucinating actions | LLM writes text only |
@@ -225,6 +233,8 @@ Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 - Bands use the pool score; amounts use the reference price.
 - Bench allowed in SUSPICIOUS (approval or Emergency); Drop Deep only in REAL_DROP.
 - Drop Deep is one atomic pool function so Virgil never holds user funds; swap is a labelled mock.
+- The Bench = open `depositFor`; no interest; MockUSDC is a plain ERC-20; Drop Deep has on-chain
+  guards (no drill, no zero price, score can't drop); `liquidate` with 5% bonus.
 - State names in code: CALM, REAL_DROP, SUSPICIOUS, FROZEN.
 - Pool: LTV 75%, liquidation threshold 80%; naive on stale prices; blocks liquidation at zero price.
 - Scenario F: fake −5% switched on before borrowing to 1.09 in one transaction.
