@@ -1,8 +1,9 @@
 # AI Usage Log
 
-Virgil is built by samuraihighlord. AI (Claude Code, model Claude Opus 5.5) **assists**: it guides,
-reviews, and drafts on request. It does not build the project on its own.
-Every AI contribution is logged below.
+Built by samuraihighlord with Claude (Anthropic) via Claude Code. The author set the goals and
+design decisions, chose between options, ran and approved the live tests, and committed every
+change. Claude reviewed and drafted the spec and researched oracles. Specific code contributions
+are listed in the table below.
 
 | Date | File(s) | What the AI did |
 |------|---------|-----------------|
@@ -15,3 +16,10 @@ Every AI contribution is logged below.
 | 2026-12-02 | `specs/SPEC.md` | Showed where oracle values go in §3/§15 and reviewed the author's GitHub edits (table and checkbox fixes). |
 | 2026-12-02 | (git) | On request: rebased and pushed; updated `origin` to the renamed repo URL. |
 | 2026-12-02 | `.env.example` | Added `HEDERA_JSON_RPC_URL` and `HEDERA_MIRROR_NODE_URL` (names only) on the author's request. |
+| 2026-12-02 | (explanation) | Explained the Hedera JSON-RPC relay vs. the mirror node and tested both public testnet endpoints. |
+| 2026-12-02 | `specs/SPEC.md` | Oracle adapter design; options with pros/cons for the pool's stale/zero-price handling and scenario F setup; numbers balance check (LTV 75%, liquidation threshold 80%, scenario amounts); drafted §16 robustness (fail closed). |
+| 2026-12-03 | `specs/SPEC.md` | While building the judge, identified six ambiguities in the state rules and drafted their resolution in §6/§16 (no-debt handling, unavailable reference, exact boundaries, emergency flag, FROZEN exit, future timestamps). |
+| 2026-12-03 | `contracts/contracts/OracleAdapter.sol`, `contracts/contracts/test/MockAggregator.sol`, `contracts/test/OracleAdapter.test.js` | On the author's instructions, wrote the oracle adapter (first for Pyth, then rewritten for Chainlink after Pyth dropped Hedera testnet), its mock feed and tests. |
+| 2026-12-03 | `agent/src/judge.js`, `agent/test/judge.test.js` | On the author's instructions, wrote the judge (state classifier) and its tests for demo scenarios A–F, boundaries and the FROZEN exit rule. |
+| 2026-12-03 | `agent/src/hcs.js`, `agent/src/matchReport.js`, `agent/src/reporter.js`, `agent/scripts/create-topic.js` | On the author's instructions, wrote the HCS Match Report: topic creation, message builder (< 1024 bytes), durable outbox, and tests. |
+| 2026-12-03 | `agent/src/review.js`, `agent/src/status.js`, `agent/src/drills.js`, `dashboard/` | On the author's instructions, wrote the dashboard and VAR Review flow (local server, page, approvals, demo drills) and tests. |
