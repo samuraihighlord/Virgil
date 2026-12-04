@@ -199,3 +199,25 @@ test("referenceScore: 400 HBAR × $0.05 × 0.8 / $12.8 = 1.25; no debt → null"
   assert.equal(referenceScore(400n * 10n ** 8n, 12_800_000n, P), score("1.25"));
   assert.equal(referenceScore(1n, 0n, P), null);
 });
+
+// Red Card Emergency (decided 2026-12-04): the pool still liquidates at the price it trusts.
+test("Red Card + score < 1.1 at a non-zero price → Bench only, no approval; selling stays blocked", () => {
+  const fake = prices({ protocol: ok("protocol", (P * 70n) / 100n) }); // −30%: gap > 10% → FROZEN
+  const r = run(fake, loan(score("1.05")));
+  assert.deepEqual([r.state, r.allowed, r.emergency], [STATE.FROZEN, ALLOWED.BENCH_EMERGENCY, true]);
+  assert.ok(r.reasons.includes("RED_CARD_EMERGENCY_BENCH_ONLY"));
+  const stale = run(prices({ protocol: ok("protocol", P, 4n * 3600n) }), loan(score("1.08")));
+  assert.deepEqual([stale.state, stale.allowed], [STATE.FROZEN, ALLOWED.BENCH_EMERGENCY]);
+  // Recovering (FROZEN by the 3-checks rule) but in danger: same rule.
+  const rec = run(prices(), loan(score("1.05")), { frozen: true, validStreak: 0 });
+  assert.deepEqual([rec.state, rec.allowed], [STATE.FROZEN, ALLOWED.BENCH_EMERGENCY]);
+});
+
+test("Red Card stays hands-off: score ≥ 1.1, zero price (pool blocks liquidation), unreadable price or loan", () => {
+  const fake = prices({ protocol: ok("protocol", (P * 70n) / 100n) });
+  assert.equal(run(fake, loan(score("1.2"))).allowed, ALLOWED.NONE);
+  assert.equal(run(prices({ protocol: ok("protocol", 0n) }), loan(0n)).allowed, ALLOWED.NONE);
+  assert.equal(run(prices({ protocol: fail("protocol") }), loan(score("1.05"))).allowed, ALLOWED.NONE);
+  assert.equal(run(fake, { ok: false, error: "rpc" }).allowed, ALLOWED.NONE);
+  assert.equal(run(fake, loan(score("1.05"), 0n)).allowed, ALLOWED.NONE); // no debt
+});

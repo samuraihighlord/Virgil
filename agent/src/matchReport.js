@@ -41,6 +41,9 @@ export function templateReason(report) {
     const what = a.kind === "BENCH" ? `added ${hbar} HBAR from your Bench` : `sold ${hbar} HBAR and repaid debt`;
     const after = num(a.scoreAfter, 2);
     const tail = `; score is now ${after ?? "unknown"}.`;
+    if (v.state === "FROZEN") {
+      return `Red Card: the protocol price looks broken (${v.reasons[0] ?? "unknown"}), but the pool still trusts it and the score there was ${score}, below 1.1; so Virgil ${what} to stop a liquidation (Emergency, no selling)${tail}`;
+    }
     if (v.state === "SUSPICIOUS") {
       // Bench at a possibly-wrong price: only with the human's approval or the Emergency override.
       const who = report.approvalUsed ? "you approved, so" : "the score fell below 1.1 (Emergency), so";

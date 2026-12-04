@@ -27,6 +27,7 @@ tamper-proof log on Hedera Consensus Service (HCS) — the **Match Report**.
 | **Scenario D — Drop Deep live**: Bench empty, loan at 1.25 → Virgil sold 112.7 HBAR via the mock swap (≈ 0.3% slippage, limit 1%) and repaid 5.20 mUSDC → 1.60 | [tx 0xb2f0630c…](https://hashscan.io/testnet/transaction/0xb2f0630c006008c5d7d408b069d87744a4c57df2d6f101ba99297b8d63848c8f) · Match Report #24 |
 | **Game rounds** ("Try to score on Virgil"): Press high → Bench [0x62528cc7…](https://hashscan.io/testnet/transaction/0x62528cc73f5d8f1f943707d746d311ee7774477242aca5b79284dd57882192d8); All-out attack → Emergency Bench [0xd986506e…](https://hashscan.io/testnet/transaction/0xd986506e6a9cf5631509de71a9a20d19618a7bb35e60ab9db18377ccf57ffd0b); custom (1.20, Bench 50) → partial Bench to 1.35, no selling [0x5436ce02…](https://hashscan.io/testnet/transaction/0x5436ce0205dbcbf57323fd8c8d98f5631c25c53e7476e88c8df50510c8f0808c) | Match Reports #26–#37 |
 | **Consent v2 live** (new pool): scenario A → Bench 1.25 → 1.60 [0x5f7a9919…](https://hashscan.io/testnet/transaction/0x5f7a9919c04c729fa3444daf5160c01541abb22b4a9e201479a3e1ff093388c8); scenario D → Drop Deep with the fingerprint declared on-chain [0xa5bceb52…](https://hashscan.io/testnet/transaction/0xa5bceb5291cfff83ef9ae8b5adbf55ce5067262fc703b8795a25c3b5b6b1a6a7); **Captain pause**: loan at 1.25, Virgil refused to act while paused, then rescued ~10 s after [unpause 0x60eb3303…](https://hashscan.io/testnet/transaction/0x60eb33037f87ae0a73ba391ab1749526a6d31c7a3269e9e19ed3d818aa4391bb) → [0x3bfb5105…](https://hashscan.io/testnet/transaction/0x3bfb5105094c8927f32a4a50c527f80a55b43587ea51295ac774281d34368b8c) | Agent log; pool events `ConsentSet`, `GuardianPaused` |
+| **Red Card Emergency** (game, custom attack): health 1.50, then a fake −30% price → Red Card at 1.05. Virgil moved 209.5 HBAR from the Bench without asking and sold nothing → 1.60 | [tx 0xa52f82a5…](https://hashscan.io/testnet/transaction/0xa52f82a58b1dac3ff74cff5c68810612a36fd7d1855c4dc0738df34e3da753f5) · Match Report #45 (`AUTO_EMERGENCY`) |
 | **Public referee feed** (oracle fault alerts + verdicts; silent while Chainlink is healthy, drills never published) | HCS topic [`0.0.11734308`](https://hashscan.io/testnet/topic/0.0.11734308) |
 | First (manual) rescue, 1.25 → 1.60 | [tx 0xbb27906c…](https://hashscan.io/testnet/transaction/0xbb27906cce6ee86c0c4b591079aaaa65df17484c9a8c0234ae0432b332579352) |
 
@@ -102,7 +103,7 @@ Every check, for each watched loan (SPEC §4–§9):
 
    | State (brand) | When | Virgil may |
    |---------------|------|-----------|
-   | `FROZEN` (**Red Card**) | protocol price zero, stale, unreadable, or > 10% off the reference | nothing; alert. Exits after 3 valid checks in a row |
+   | `FROZEN` (**Red Card**) | protocol price zero, stale, unreadable, or > 10% off the reference | **never sell**; alert. Only if score < 1.1 at a non-zero price: add the Bench without approval (**Red Card Emergency**). Exits after 3 valid checks in a row |
    | `SUSPICIOUS` (**VAR Check**) | gap 2–10%, reference unavailable, or Supra disagrees | **never sell**; add collateral only with **human approval**, or automatically if score < 1.1 (Emergency) |
    | `REAL_DROP` (**Under Pressure**) | score < 1.3 and prices agree (≤ 2%) | rescue (**Clearance**) |
    | `CALM` (**Holding the Line**) | otherwise | watch |
@@ -279,10 +280,11 @@ Or keep both running in the background (macOS): `cd agent && npm run service -- 
 - In the demo the operator and borrower are the same account; the agent is separate.
 - **Testnet, own pool only**: Virgil protects loans in its test lending pool; it is not connected
   to a mainnet lending protocol. The dashboard runs locally (127.0.0.1), not hosted.
-- **Red Card gap (found with the custom game attack)**: a fake price drop > 10% is a Red Card, in
-  which Virgil takes no action. If health falls below 1.0 at that fake price, the pool would allow
-  liquidation. Adding collateral from the Bench would be safe there (it sells nothing); whether to
-  allow it is an open spec decision.
+- **Red Card Emergency** (closes a gap found with the custom game attack): the pool still
+  liquidates at the price it trusts, even a broken one. So in a Red Card with score < 1.1 at a
+  non-zero price, Virgil now adds the borrower's Bench without asking (never sells). What it still
+  can't stop: a fake drop that lands straight below 1.0 (a liquidator can strike before the next
+  check), or an empty Bench.
 - The wake-up alarm (scenario E) is tested in code; its live run is waiting for a market move.
 - The fingerprint is what Virgil *declares*: the pool can pause an old consent cleanly, but it can't
   prove what code a stolen agent key runs. The real protections stay the cap, expiry, revoke, pause

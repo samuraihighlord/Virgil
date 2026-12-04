@@ -31,10 +31,16 @@ test("prediction uses Virgil's own judge and matches the scenario numbers", () =
   assert.match(predict({ health: 1.1, benchHbar: 20, fault: "none" }).expect, /still under 1.3, so Drop Deep follows/);
 });
 
-test("the honest edge case: a > 10% fake drop under 1.0 is a Red Card with liquidation risk", () => {
+test("the honest edge case: a > 10% fake drop straight under 1.0 is liquidatable before anyone can act", () => {
   const r = predict({ health: 1.3, benchHbar: 210, fault: "shift", shiftPct: -30 });
-  assert.deepEqual([r.state, r.poolScore], ["FROZEN", "0.91"]);
-  assert.match(r.risk, /market can score/);
+  assert.deepEqual([r.state, r.poolScore, r.allowed], ["FROZEN", "0.91", "BENCH_EMERGENCY"]);
+  assert.match(r.expect, /Red Card Emergency/);
+  assert.match(r.risk, /liquidator can strike/);
+  // Bench empty: nothing Virgil can do.
+  assert.match(predict({ health: 1.3, benchHbar: 0, fault: "shift", shiftPct: -30 }).expect, /Red Card Emergency/);
+  // A fake drop that lands between 1.0 and 1.1: Virgil adds the Bench (closes the gap found 2026-12-04).
+  const mid = predict({ health: 1.5, benchHbar: 210, fault: "shift", shiftPct: -30 });
+  assert.deepEqual([mid.state, mid.allowed, mid.poolScore], ["FROZEN", "BENCH_EMERGENCY", "1.05"]);
   // …and the game scores it as a goal if the pool score really goes under 1.0 at a non-zero price.
   let s = emptySeen();
   s = observe(s, { time: 1, verdict: { state: "FROZEN", allowed: "NONE", score: n(0.91), demoMode: true }, loan: { poolPrice: n(0.0324) } }, 0);

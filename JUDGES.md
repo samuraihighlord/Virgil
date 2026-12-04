@@ -19,6 +19,7 @@ reason, the transaction, and `demoMode` (true when a drill was on).
 | [Autonomous rescue tx `0x2303c09b…`](https://hashscan.io/testnet/transaction/0x2303c09b89d240cf66d6a4b478f9d498480cb897afeb68cb33126f29efa291a1) | A **real** price drop (no drill): Virgil, unattended, moved 120.6 HBAR from the borrower's Bench → health 1.29 → 1.60 |
 | [Drop Deep tx `0xb2f0630c…`](https://hashscan.io/testnet/transaction/0xb2f0630c006008c5d7d408b069d87744a4c57df2d6f101ba99297b8d63848c8f) | Bench empty → Virgil sold 112.7 HBAR and repaid debt in **one atomic transaction**, ≈ 0.3% slippage (limit 1%) |
 | [Emergency tx `0xd986506e…`](https://hashscan.io/testnet/transaction/0xd986506e6a9cf5631509de71a9a20d19618a7bb35e60ab9db18377ccf57ffd0b) | A **fake** −5% price and health 1.09: Virgil added collateral without asking (Emergency) but **sold nothing** at the suspect price |
+| [Red Card Emergency `0xa52f82a5…`](https://hashscan.io/testnet/transaction/0xa52f82a58b1dac3ff74cff5c68810612a36fd7d1855c4dc0738df34e3da753f5) · Match Report #45 | A **broken** price (−30%) would have made the loan liquidatable at 1.05: Virgil added the Bench without asking and **sold nothing** → 1.60 |
 | Match Reports #5–#7 (scenario B) | Fake price → Virgil refused to sell and **asked the human** first |
 | Match Reports #8–#11 (scenario C) | Zero / stale price → **Red Card**: no action at all, recovered after 3 good checks |
 | [Captain pause → unpause `0x60eb3303…`](https://hashscan.io/testnet/transaction/0x60eb33037f87ae0a73ba391ab1749526a6d31c7a3269e9e19ed3d818aa4391bb) then [rescue `0x3bfb5105…`](https://hashscan.io/testnet/transaction/0x3bfb5105094c8927f32a4a50c527f80a55b43587ea51295ac774281d34368b8c) | **Consent v2**: the loan sat at 1.25 while Virgil was paused and it did nothing; ~10 s after unpause it rescued. The pool, not Virgil, enforces the borrower's cap, expiry and the fingerprint they approved |
@@ -68,9 +69,10 @@ live session or the demo video you'll see:
 5. **Player card** — pack-style reveal of Virgil's real stats (drills and game rounds excluded),
    downloadable as a PNG, plus highlight images of each rescue.
 
-**Try to break it**: the custom attack exposes one real limit — a fake drop > 10% is a Red Card,
-where Virgil deliberately takes no action. We document it in the README ("Known limitations")
-rather than hide it.
+**Try to break it**: the custom attack found a real gap — a fake drop > 10% is a Red Card, where
+Virgil used to take no action at all while the pool would still liquidate at the fake price. We
+closed it (Red Card Emergency: Bench only, below 1.1, never sells) and document what remains in the
+README ("Known limitations"): a fake drop that lands straight below 1.0, or an empty Bench.
 
 ---
 

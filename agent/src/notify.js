@@ -23,6 +23,7 @@ const ALERT_TEXT = {
   BENCH_LOW_TOP_UP: "The Bench (your rescue buffer) ran short: only part of the rescue was possible. Top it up.",
   BENCH_EMPTY_TOP_UP: "The Bench (your rescue buffer) is empty. Top it up.",
   BENCH_FAILED: "Adding collateral from the Bench failed.",
+  NO_FURTHER_OPTION_IN_RED_CARD: "Red Card: the price looks broken and the Bench couldn't cover it, so Virgil can't do more (it never sells at a broken price). Check your loan NOW.",
   NO_FURTHER_OPTION_IN_SUSPICIOUS: "Prices disagree and the Bench can't help, so Virgil can't do anything more. Check your loan.",
   SWAP_UNREADABLE: "The swap could not be read, so Drop Deep was skipped.",
   QUOTE_FAILED: "The swap quote failed, so Drop Deep was skipped.",

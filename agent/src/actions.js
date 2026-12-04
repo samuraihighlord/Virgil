@@ -212,7 +212,7 @@ export async function clearanceTick(ctx, user) {
 
   // 3. Drop Deep — only in REAL_DROP (never at a possibly-fake price, SPEC §6).
   if (verdict.allowed !== ALLOWED.CLEARANCE) {
-    report.alerts.push("NO_FURTHER_OPTION_IN_SUSPICIOUS");
+    report.alerts.push(verdict.state === "FROZEN" ? "NO_FURTHER_OPTION_IN_RED_CARD" : "NO_FURTHER_OPTION_IN_SUSPICIOUS");
     return report;
   }
   // Consent v2: selling needs the borrower's unexpired consent for THIS fingerprint, within its cap.

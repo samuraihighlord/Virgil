@@ -69,7 +69,8 @@ export function predictCustom(params, realPrice) {
   const need = fakePrice > 0n ? benchTinybars(loan, fakePrice, RESCUE) : 0n;
   const hb = (t) => (Number(t) / 1e8).toFixed(0);
   let expect, review = false;
-  if (v.state === "FROZEN") expect = "Red Card — Virgil won't act on a broken price (no transaction at all).";
+  if (v.state === "FROZEN" && v.allowed === "BENCH_EMERGENCY") expect = `Red Card Emergency: health under 1.1 at the broken price, so Virgil moves ${hb(need < benchT ? need : benchT)} HBAR from the Bench${benchT < need ? " (Bench too small — partial, then alert)" : ""} without asking. Never sells at a broken price.`;
+  else if (v.state === "FROZEN") expect = "Red Card — Virgil won't act on a broken price (no transaction at all).";
   else if (v.allowed === "NONE") expect = v.state === "CALM" ? "Nothing to do — the loan is safe." : `${v.state === "SUSPICIOUS" ? "VAR Check" : v.state}: alert only (health ≥ 1.3, no action needed).`;
   else if (v.allowed === "BENCH_WITH_REVIEW") { review = true; expect = `VAR Review: asks you before adding ${hb(need)} HBAR from the Bench${benchT < need ? ` (only ${benchHbar} HBAR there — partial)` : ""}. Never sells.`; }
   else if (v.allowed === "BENCH_EMERGENCY") expect = `Emergency override: Bench only, no approval, ${hb(need < benchT ? need : benchT)} HBAR${benchT < need ? " (Bench too small — partial, then alert)" : ""}. Never sells at a suspect price.`;
@@ -85,7 +86,7 @@ export function predictCustom(params, realPrice) {
   // The honest edge case: a fake price can push the pool score under 1.0, where liquidation is
   // allowed (the pool only blocks it at a ZERO price).
   const risk = fakePrice > 0n && poolScore < 10n ** 18n
-    ? `Health would be ${f2(poolScore)} at the fake price — liquidatable. ${v.state === "FROZEN" ? "Virgil's Red Card rule takes no action here, so the market can score." : "Virgil must act in time."}`
+    ? `Health would be ${f2(poolScore)} at the fake price — liquidatable. ${v.state === "FROZEN" ? (v.allowed === "BENCH_EMERGENCY" ? "Red Card Emergency: Virgil adds the Bench, but if the fake price lands below 1.0 at once, a liquidator can strike before it does." : "Virgil can't act here, so the market can score.") : "Virgil must act in time."}`
     : null;
   return { state: v.state, allowed: v.allowed, emergency: v.emergency, poolScore: f2(poolScore),
     gapPct: v.gapBps === null ? null : Number(v.gapBps) / 100, expect, risk, review,

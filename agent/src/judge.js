@@ -142,6 +142,14 @@ export function judge(prices, loan, memory, spec) {
   } else if (hasDebt && state === STATE.REAL_DROP) {
     emergency = score < SCORE.EMERGENCY;
     allowed = ALLOWED.CLEARANCE;
+  } else if (hasDebt && state === STATE.FROZEN && protocol.ok && protocol.price > 0n && score > 0n && score < SCORE.EMERGENCY) {
+    // Red Card Emergency (SPEC §6, decided 2026-12-04): the pool still liquidates at the price it
+    // trusts, even a broken one. Below 1.1 at a NON-ZERO price, the Bench may move in (it sells
+    // nothing, it's the borrower's own HBAR into their own loan). Selling stays blocked. At a zero
+    // price the pool already blocks liquidation, so Virgil still does nothing.
+    emergency = true;
+    allowed = ALLOWED.BENCH_EMERGENCY;
+    reasons.push("RED_CARD_EMERGENCY_BENCH_ONLY");
   }
   if (!hasDebt && loan?.ok) reasons.push("NO_DEBT");
 
