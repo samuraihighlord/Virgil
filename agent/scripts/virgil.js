@@ -12,7 +12,7 @@ import { ethers } from "ethers";
 import { loadConfig, loadKeys } from "../src/config.js";
 import { createReaders, readLoanFor } from "../src/readers/index.js";
 import { readSaucerSwapWithFallback } from "../src/readers/saucerswap.js";
-import { createActors, clearanceTick } from "../src/actions.js";
+import { createActors, clearanceTick, DEFAULT_DECISIONS_DIR } from "../src/actions.js";
 import { loadState, saveState } from "../src/state.js";
 import { createHcsClient } from "../src/hcs.js";
 import { reportTick, walletIdOf } from "../src/reporter.js";
@@ -21,6 +21,8 @@ import { runLoop } from "../src/loop.js";
 import { format18 } from "../src/units.js";
 import { snapshotOf, writeStatus } from "../src/status.js";
 import { createReasoner } from "../src/reason.js";
+import { createNotifier } from "../src/notify.js";
+import { createTelegram } from "../src/telegram.js";
 
 const flag = (name) => process.argv.includes(`--${name}`);
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -48,6 +50,13 @@ const latest = {}; // last report per wallet, for the dashboard (agent/data/stat
 
 const stamp = () => new Date().toISOString().slice(11, 19);
 const log = (line) => console.log(`[${stamp()}] ${line}`);
+// Telegram (optional): alerts + VAR Review buttons. Owner chat from .env; borrowers link more chats from the dashboard.
+const telegram = process.env.TELEGRAM_BOT_TOKEN?.trim() ? createTelegram({
+  token: process.env.TELEGRAM_BOT_TOKEN.trim(), ownerChatId: process.env.TELEGRAM_CHAT_ID?.trim() || null,
+  ownerWallet: new ethers.Wallet(keys.borrower).address, watched: wallets, state, latest: () => latest,
+  decisionsDir: DEFAULT_DECISIONS_DIR, log,
+}) : null;
+const notifier = createNotifier(telegram, { log, dryRun: !execute }); // null without a token → no messages
 
 // ── Never let an unexpected error kill the loop (SPEC §16) ──
 process.on("unhandledRejection", (err) => log(`unhandled rejection: ${err?.message ?? err} — continuing`));
@@ -78,6 +87,7 @@ async function tick(user) {
     writeStatus({ updatedAt: Math.floor(Date.now() / 1000), mode: execute ? "LIVE" : "DRY_RUN", intervals,
       topicId: config.hcsTopicId, wallets: latest, walletIds: Object.fromEntries(ids) });
   } catch (err) { log(`status write failed: ${err.message}`); } // dashboard only; never fatal
+  if (notifier) await notifier.notify(r); // after the action; never throws
   return r;
 }
 
@@ -89,6 +99,12 @@ async function glance() {
 }
 
 log(`Virgil starting · ${execute ? "LIVE (--execute)" : "DRY RUN"} · wallets ${wallets.join(", ")}`);
+log(`Telegram: ${telegram ? `on · owner chat ${telegram.ownerChatId ?? "none"} · ${telegram.links().length} linked chat(s) · buttons + /status` : "off (set TELEGRAM_BOT_TOKEN)"}`);
+if (telegram) {
+  const r = await notifier.broadcast(`${execute ? "" : "[DRY RUN] "}Virgil started · watching ${wallets.length} wallet(s)`);
+  if (r.some((x) => !x.ok)) log("Telegram start message failed for some chats — continuing");
+  telegram.poll(() => stopping); // listens for buttons and commands; never throws
+}
 log(`Reasons: ${reasoner ? "LLM (claude-haiku-5-5), template fallback" : "template (no ANTHROPIC_API_KEY)"}`);
 log(`Intervals: calm ${intervals.calm}s · watch ${intervals.watch}s · pressure ${intervals.pressure}s · ` +
   `frozen ${intervals.frozen}s · wake-up ${intervals.wakeOn ? `≥ ${intervals.wakePct}% every 30s` : "off"} · loan glance every 10s`);
@@ -107,6 +123,7 @@ await runLoop({
 });
 
 if (execute) saveState(state);
+if (notifier) await notifier.broadcast(`${execute ? "" : "[DRY RUN] "}Virgil stopped. Your loan is no longer being watched.`);
 hcs?.client.close();
 log(execute ? "Virgil stopped. State saved." : "Virgil stopped (dry run: nothing was saved or sent).");
 process.exit(0);
