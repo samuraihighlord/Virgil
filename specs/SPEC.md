@@ -21,8 +21,9 @@
     (= (1.6 − 1.0) × debt / 0.80), or about two normal rescues (1.25 → 1.6 = 0.4375 × debt).
   - `depositFor(user)` (Aave "onBehalfOf") stays: anyone may add collateral directly (sponsors);
     Virgil no longer needs its own reserve wallet.
-- **Guardian role:** borrower approves Virgil's agent address (`setGuardian`, `revokeGuardian`). Virgil may:
-  - `guardianDeleverage(user, tinybarsToSell, minUsdcRepaid)`: sell collateral via the mock swap
+- **Guardian role:** borrower approves Virgil's agent address with consent v2 (§18.3:
+  `setGuardian(guardian, maxTinybarsPerCall, expiry, fingerprint)`, `revokeGuardian`). Virgil may:
+  - `guardianDeleverage(user, tinybarsToSell, minUsdcRepaid, fingerprint)`: sell collateral via the mock swap
     and repay the user's debt **in one transaction** (Drop Deep). Excess USDC is refunded to the user.
   - On-chain guards (Virgil also refuses these): reverts if repaid < `minUsdcRepaid` (slippage),
     if a DEMO drill is active, if price is 0, or if the score would **drop**.
@@ -117,7 +118,7 @@
 ## 6. States (technical names used in code and logs)
 | State (code) | Brand | Condition | Allowed |
 |--------------|-------|-----------|---------|
-| `FROZEN` | Red Card | §4.4 gap > 10% or §4.5 | Nothing on-chain; alert. Exits only after **3 valid checks in a row** |
+| `FROZEN` | Red Card | §4.4 gap > 10% or §4.5 | Never sell; alert. Only if pool score < 1.1 at a **non-zero** price → Bench under the **Red Card Emergency** (no approval). Otherwise nothing on-chain. Exits only after **3 valid checks in a row** |
 | `SUSPICIOUS` | VAR Check | §4.1, §4.2 or gap 2–10% | No Drop Deep. Alert. If pool score < 1.3 → VAR Review for **Bench only**; if pool score < 1.1 → Bench allowed under Emergency override. If pool score ≥ 1.3 → alert only |
 | `REAL_DROP` | Under Pressure | Pool score < 1.3 + prices agree + fresh | Clearance (within Discipline Rules) |
 | `CALM` | Holding the Line | Pool score ≥ 1.3 + prices agree | Watch |
@@ -128,8 +129,10 @@
   - Reference (SaucerSwap) unavailable → gap can't be measured → **SUSPICIOUS** (not FROZEN),
     unless a §4.5 fault already makes it FROZEN.
   - Boundaries: gap exactly 2.00% → agree; exactly 10.00% → SUSPICIOUS; Supra exactly 6.00% → OK.
-  - **Allowed actions:** FROZEN, CALM, or SUSPICIOUS with score ≥ 1.3 → `NONE`;
+  - **Allowed actions:** CALM, FROZEN with score ≥ 1.1, or SUSPICIOUS with score ≥ 1.3 → `NONE`;
     SUSPICIOUS 1.1 ≤ score < 1.3 → `BENCH_WITH_REVIEW`; SUSPICIOUS < 1.1 → `BENCH_EMERGENCY`;
+    FROZEN < 1.1 with a readable, **non-zero** protocol price and a readable loan → `BENCH_EMERGENCY`
+    (zero price, unreadable price or unreadable loan → `NONE`);
     REAL_DROP → `CLEARANCE` (flag `emergency` if < 1.1, so §8 skips VAR Review up to max per action).
   - **No debt:** nothing to protect → allowed `NONE`. The state still reports price faults
     (FROZEN/SUSPICIOUS) for the Match Report and referee feed; otherwise CALM.
@@ -139,6 +142,12 @@
   - **Band** (for check intervals §9): HOLDING ≥ 1.5 · WATCH 1.3–1.5 · ACT < 1.3 · EMERGENCY < 1.1 · CONCEDED < 1.0.
 - Reason for Bench in SUSPICIOUS: the pool trusts Chainlink, so a fake *low* price can still
   liquidate the user. Adding collateral sells nothing at the bad price, so it is safe; Drop Deep is not.
+- **Red Card Emergency** (decided 2026-12-04, after the custom game attack found the gap): the
+  same is true in a Red Card — the pool liquidates at a stale or > 10%-off price it still trusts.
+  So below 1.1 at a non-zero price the Bench may move in without approval (borrower's own HBAR
+  into their own loan; caps apply). At a zero price the pool already blocks liquidation, so Virgil
+  does nothing. Still not covered: a fake drop that lands straight below 1.0 (a liquidator can act
+  before the next check) and an empty Bench. Proven live: −30% fake at 1.50 → 1.05 → Bench → 1.60.
 
 ## 7. Clearance
 1. **The Bench:** `guardianBench(user, amount)` — moves HBAR from the borrower's own Bench into collateral.
@@ -149,17 +158,20 @@
 - Amount: what's needed to reach 1.6 (formulas §5). If that exceeds **max per action**, do
   max per action, confirm, re-read, wait the 60 s cooldown, repeat — until 1.6 or the **daily cap**.
   Daily cap reached → stop and alert.
-- Bench empty, short, or fails (revert, timeout) → Drop Deep for the rest (REAL_DROP only) → else alert
-  ("Bench low — top up"). A partial Bench rescue is followed, after the 60 s cooldown, by the next step.
+- Bench empty or fails (revert, timeout) → Drop Deep for the rest (REAL_DROP only) → else alert
+  ("Bench low — top up"). A **partial** Bench rescue (Bench too small) is followed, after the 60 s
+  cooldown, by Drop Deep **only if the score is still below 1.3** (i.e. still REAL_DROP); if the
+  Bench lifted it to ≥ 1.3, Virgil stops there and alerts "top up" (found live 2026-12-04:
+  Bench 50 HBAR lifted 1.20 → 1.35, no sale needed).
 
-## 8. Discipline Rules (user-adjustable, with defaults)
+## 8. Discipline Rules (owner-adjustable within ranges, with defaults; §18.2)
 | Rule | Default |
 |------|---------|
 | Max per action | $100 |
 | Max per day per wallet | $300 (rolling 24 h; applies to Emergency override too) |
 | VAR Review needed above | $50 |
 | VAR Review timeout | 10 min → no action |
-| Emergency override | Pool score < 1.1 → act up to max per action without approval (Bench only if SUSPICIOUS) |
+| Emergency override | Pool score < 1.1 → act up to max per action without approval (Bench only if SUSPICIOUS or FROZEN; FROZEN needs a non-zero price, §6) |
 | Max slippage (Drop Deep) | 1% |
 | Agent wallet low-fee alert | < 20 HBAR |
 - The **LLM never decides or sets amounts.** Rules decide; the LLM only writes the reason.
@@ -212,7 +224,7 @@
   "score":1.27, "refScore":1.31,
   "prices":{"chainlink":0,"saucerswap":0,"supra":null},
   "gapPct":0.4, "state":"REAL_DROP", "action":"BENCH_ADD_COLLATERAL",
-  "amountUsd":42.5, "approval":"AUTO|APPROVED|REJECTED|TIMEOUT|N/A",
+  "amountUsd":42.5, "approval":"AUTO|AUTO_EMERGENCY|APPROVED|REJECTED|TIMEOUT|PENDING_REVIEW|N/A",
   "reason":"one sentence", "reasonBy":"llm|template", "tx":"0.0.x@seconds.nanos", "demoMode":false }
 ```
 - HCS limit is 1024 bytes per message (larger messages are split into chunks, each a separate
@@ -220,15 +232,25 @@
 - `reasonBy` says who wrote the sentence: `llm` or `template` (fallback, §16).
 - `demoMode` marks drills honestly.
 
+### 11.1 Alerts and VAR Review on Telegram
+- Bot `@Virgil_theloanbot` (optional: `TELEGRAM_BOT_TOKEN`). Messages go **only** to chats linked
+  to a watched wallet; unlinked chats get nothing.
+- Linking: the borrower signs a challenge with the wallet on the dashboard → one-time code / QR
+  (valid 10 min) → taps Start in Telegram. One signature proves the wallet; no keys leave it.
+- Sent: state changes, rescues (with a highlight image), alerts (§16), VAR Review with
+  **Approve / Reject** buttons (same rules as the dashboard: one use, 10 min, re-judged), start/stop.
+  Commands: `/status`, `/card`, `/help`.
+- Telegram is a notifier: it never decides. A failed send is logged and never blocks a rescue.
+
 ## 12. Demo scenarios (also tests)
-Demo loan: 400 HBAR collateral + Bench ≥ 0.75 × debt (≈ 200 HBAR for $12.80). Borrower ≥ 650 HBAR. Pool ≥ 20 mock USDC.
+Demo loan: 400 HBAR collateral + Bench ≥ 0.75 × debt (≈ 200 HBAR for $12.80). Borrower ≥ 650 HBAR (≥ 660 HBAR free for the dashboard game's baseline: 400 + Bench 210 + fees). Pool ≥ 20 mock USDC.
 Amounts below assume HBAR = $0.05; Virgil recomputes from live prices.
 
 | # | Setup | Expected |
 |---|-------|----------|
 | A | Real price; borrow until pool score ≈ 1.25 | REAL_DROP → Bench (~112 HBAR, AUTO) → ≥ 1.55 → Match Report |
-| B | Borrow to ≈ 1.33; then DEMO Chainlink −5% (pool ≈ 1.26) | SUSPICIOUS → no Drop Deep → VAR Review for Bench (~106 HBAR) |
-| C | DEMO: zero or stale Chainlink | FROZEN → no action → alert; pool blocks liquidation at zero |
+| B | Borrow to ≈ 1.33; then DEMO Chainlink −5% (pool ≈ 1.26) | SUSPICIOUS → no Drop Deep → VAR Review for Bench (≈ 107 HBAR) |
+| C | DEMO: zero or stale Chainlink | FROZEN → no action → alert; pool blocks liquidation at zero (score ≥ 1.1; below 1.1 at a stale price → Red Card Emergency, §6) |
 | D | Bench empty; borrow to ≈ 1.25 | Bench fails → Drop Deep (~114 HBAR sold, ≤ 1% slippage) → ≥ 1.55 |
 | E | Wake-up alarm: ≥ 3% move during a CALM interval | Immediate full check |
 | F | DEMO Chainlink −5% **first**; then borrow to ≈ 1.09 **in one transaction** | SUSPICIOUS → Emergency override → Bench only (~187 HBAR) → Match Report |
@@ -346,6 +368,7 @@ a threshold or a Discipline Rule.** If an extension fails, the rescue loop carri
 - Use the existing price checks; no extra on-chain transactions (one price-only read for §17.2).
 
 ### 17.1 Public referee feed
+- ✅ Built: topic `0.0.11734308` (with the §17.2 track record).
 - A **separate public HCS topic** (`PUBLIC_FEED_TOPIC_ID`) that any protocol, wallet or agent can follow.
   **Submit key** on the topic: only Virgil can post.
 - **Feed state** (per oracle feed, not per wallet), from the §4 price checks only:
@@ -446,8 +469,10 @@ keeps protecting loans exactly as before and alerts.
   registry entry points to the ENS name; the ENS `registry` record points to the entry.
 
 ### 18.8 Build order (after the core)
-1. Consent v2 + pause in the pool (redeploy; re-run scenario A to prove nothing changed).
-2. Fingerprint + Earned Power in the agent (pure functions, tested).
+1. ✅ Consent v2 + pause in the pool (redeployed 2026-12-04; scenarios A and D and pause/unpause re-run live).
+2. ✅ Fingerprint + Earned Power in the agent (pure functions, tested). Demotion counts a failed or
+   unconfirmed rescue, not a partial one (small Bench or a cap: the plan working as designed).
+   Owner level changes are signed by the owner key and verified by the agent.
 3. ENS parent + records + one defender subname + consent mirror.
 4. Registry link (after verifying ERC-8004 vs HCS-14).
 5. Evolution backtest (optional, stretch).
