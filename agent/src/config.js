@@ -110,6 +110,8 @@ export function loadConfig(env) {
     // Match Report topic (SPEC §11). Optional at load so `create-topic` can run before it exists;
     // the reporter refuses to post without it.
     hcsTopicId: env.HCS_TOPIC_ID && /^0\.0\.\d+$/.test(env.HCS_TOPIC_ID) ? env.HCS_TOPIC_ID : null,
+    // Public referee feed topic (SPEC §17.1). Optional: no topic → the feed is off.
+    publicFeedTopicId: env.PUBLIC_FEED_TOPIC_ID && /^0\.0\.\d+$/.test(env.PUBLIC_FEED_TOPIC_ID) ? env.PUBLIC_FEED_TOPIC_ID : null,
     spec: SPEC,
     rescue: RESCUE,
     rules: RULES,

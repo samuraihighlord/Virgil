@@ -286,6 +286,11 @@
     padding: 5px 12px; border-radius: 999px; font-size: 12px; border: 1px solid #f5c24288; background: rgba(20,14,0,.55); backdrop-filter: blur(6px); }
   .gamebar b { color: #ffe7a8; }
   @media (max-width: 640px) { .attacks { grid-template-columns: 1fr; } }
+  .referee { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .referee a { color: #8fe9ff; text-decoration: none; } .referee b { color: var(--text); }
+  .feedstate { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .5px; border: 1px solid; }
+  .feedstate.OK { color: #34d399; border-color: #34d39966; } .feedstate.FAULT_SUSPECTED { color: #f5c242; border-color: #f5c24288; }
+  .feedstate.FAULT_CONFIRMED { color: #f43f5e; border-color: #f43f5e88; }
   .howto { margin: 0; padding-left: 18px; line-height: 2; font-size: 14px; }
   .msg.wait { color: var(--muted); display: flex; align-items: center; gap: 8px; }
   .msg.warn { color: #ffd28a; } .bad { color: #fb7185; }
@@ -350,6 +355,7 @@
     </div>
     <div class="gapline" id="gap">—</div>
     <div class="faint" id="reasons"></div>
+    <div class="referee" id="referee" hidden></div>
   </section>
 
   <!-- Backline score -->
@@ -954,6 +960,12 @@ async function refresh() {
   // Prices + stats
   renderPrices(w.prices ?? {}, v);
   renderStats(w);
+  // Public referee feed + track record (SPEC §17): oracle faults only, drills never counted.
+  const rf = st.referee;
+  $("referee").hidden = !rf;
+  if (rf) $("referee").innerHTML = `<b>Referee feed</b> <span class="feedstate ${esc(rf.feed)}">${esc(rf.feed.replace("FAULT_", ""))}</span>
+    <span>${esc(rf.accuracy.text)}${rf.accuracy.unresolved ? ` · ${rf.accuracy.unresolved} unresolved` : ""}${rf.pendingVerdicts ? ` · ${rf.pendingVerdicts} verdict(s) due` : ""}</span>
+    <a href="https://hashscan.io/testnet/topic/${esc(rf.topicId)}" target="_blank" rel="noopener" data-tip="Public HCS topic: anyone can follow Virgil's oracle calls. Only Virgil can post.">public topic ${esc(rf.topicId)} ↗</a>`;
 
   // Decision / action
   const d = w.decision ?? {};

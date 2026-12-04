@@ -15,7 +15,7 @@ import { readSaucerSwapWithFallback } from "../src/readers/saucerswap.js";
 import { createActors, clearanceTick, DEFAULT_DECISIONS_DIR } from "../src/actions.js";
 import { loadState, saveState } from "../src/state.js";
 import { createHcsClient } from "../src/hcs.js";
-import { reportTick, walletIdOf } from "../src/reporter.js";
+import { reportTick, walletIdOf, flushOutbox } from "../src/reporter.js";
 import { defaultIntervals, validateIntervals } from "../src/schedule.js";
 import { runLoop } from "../src/loop.js";
 import { format18 } from "../src/units.js";
@@ -24,6 +24,7 @@ import { createReasoner } from "../src/reason.js";
 import { createNotifier } from "../src/notify.js";
 import { createTelegram } from "../src/telegram.js";
 import { acquireLock } from "../src/lock.js";
+import { refereeTick, refereeSummary } from "../src/refereeRun.js";
 
 const flag = (name) => process.argv.includes(`--${name}`);
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -84,13 +85,20 @@ async function tick(user) {
     const out = await reportTick({ config, state, hcs, execute, reasoner, log }, r, ids.get(user));
     for (const s of out.sent) log(`Match Report #${s.sequenceNumber} posted to ${s.topicId}`);
     if (out.failed) log(`Match Report send failed (${out.error}); ${out.pending} queued`);
+    // Extensions run AFTER the loan check (SPEC §17): referee feed + track record, read/publish only.
+    await refereeTick({ config, readers, state, execute, log }, r);
+    if (state.outbox?.length) {
+      const f = await flushOutbox({ state, hcs, execute });
+      for (const s of f.sent) log(`Posted #${s.sequenceNumber} to ${s.topicId}`);
+    }
   }
   if (r.review?.status === "PENDING") log(`VAR REVIEW open: ${r.review.kind} $${format18(r.review.amountUsd, 2)} — approve on the dashboard (expires in ${r.review.expiresAt - r.time}s)`);
   if (r.reviewEvent) log(`VAR REVIEW ${r.reviewEvent}`);
   latest[user] = snapshotOf(r);
   try {
     writeStatus({ updatedAt: Math.floor(Date.now() / 1000), mode: execute ? "LIVE" : "DRY_RUN", intervals,
-      topicId: config.hcsTopicId, wallets: latest, walletIds: Object.fromEntries(ids) });
+      topicId: config.hcsTopicId, wallets: latest, walletIds: Object.fromEntries(ids),
+      referee: config.publicFeedTopicId ? refereeSummary(state, config.publicFeedTopicId) : null });
   } catch (err) { log(`status write failed: ${err.message}`); } // dashboard only; never fatal
   if (notifier) await notifier.notify(r); // after the action; never throws
   return r;
@@ -111,6 +119,7 @@ if (telegram) {
   if (r.some((x) => !x.ok)) log("Telegram start message failed for some chats — continuing");
   telegram.poll(() => stopping); // listens for link codes, buttons and commands; never throws
 } else log("Telegram: off (set TELEGRAM_BOT_TOKEN)");
+log(`Referee feed: ${config.publicFeedTopicId ? `on · topic ${config.publicFeedTopicId}` : "off (create one: npm run topic:create -- --name referee)"}`);
 log(`Reasons: ${reasoner ? "LLM (claude-haiku-5-5), template fallback" : "template (no ANTHROPIC_API_KEY)"}`);
 log(`Intervals: calm ${intervals.calm}s · watch ${intervals.watch}s · pressure ${intervals.pressure}s · ` +
   `frozen ${intervals.frozen}s · wake-up ${intervals.wakeOn ? `≥ ${intervals.wakePct}% every 30s` : "off"} · loan glance every 10s`);
