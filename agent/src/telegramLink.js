@@ -98,3 +98,22 @@ export function saveLinks(dir, links) {
   fs.writeFileSync(`${f}.tmp`, JSON.stringify({ links }, null, 2));
   fs.renameSync(`${f}.tmp`, f);
 }
+
+// ── Helpers for the dashboard (it has no node_modules of its own) ─────
+/** Address of a private key, or null. */
+export function addressOfKey(key) {
+  try { return new ethers.Wallet(key.startsWith("0x") ? key : `0x${key}`).address; } catch { return null; }
+}
+
+/** Sign the link challenge with a local key (demo borrower only — real borrowers sign in their wallet). */
+export async function signLinkWithKey(key, wallet, code, expiresAt) {
+  const w = new ethers.Wallet(key.startsWith("0x") ? key : `0x${key}`);
+  if (w.address !== ethers.getAddress(wallet)) throw new Error("this code is for a different wallet");
+  return w.signMessage(challengeMessage(wallet, code, expiresAt));
+}
+
+/** QR code (SVG text) for a t.me link. */
+export async function qrSvg(text) {
+  const QR = (await import("qrcode")).default;
+  return QR.toString(text, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#04101e", light: "#ffffff" } });
+}

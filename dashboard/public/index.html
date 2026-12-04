@@ -231,6 +231,8 @@
   /* Connect Telegram */
   .chip.tg { cursor: pointer; font: inherit; font-size: 12px; color: #bfeefb; border-color: #22c3e655; background: #22c3e614; }
   .chip.tg:hover { background: #22c3e62a; }
+  .chip.tg.linked { color: var(--text); border-color: #22c3e6aa; }
+  .chip.tg.linked::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; }
   .modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(2,8,18,.6);
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
   .modal .glass { width: min(480px, 92vw); }
@@ -245,6 +247,28 @@
   .modal .msg { margin-top: 12px; font-size: 13px; min-height: 18px; }
   .modal .close { position: absolute; top: 12px; right: 14px; background: none; border: 0; color: var(--muted); font-size: 20px; cursor: pointer; }
   a.btn { display: inline-block; text-decoration: none; }
+  .onb { width: min(520px, 94vw) !important; padding: 26px 28px 18px; }
+  .onb h3 { font-size: 20px; margin: 4px 0 6px; } .onb p { margin: 0 0 14px; font-size: 13.5px; }
+  .onb-mark { width: 210px; margin: -36px 0 -30px -28px; pointer-events: none; }
+  .steps { display: flex; gap: 6px; margin-bottom: 16px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+  .steps span { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--edge); color: var(--faint); }
+  .steps span.on { color: var(--text); border-color: #22c3e6; background: #22c3e622; }
+  .steps span.ok { color: #34d399; border-color: #34d39966; }
+  .actions.col { flex-direction: column; } .btn.big { padding: 12px 18px; font-size: 15px; text-align: center; }
+  .tg-pair { display: flex; gap: 18px; align-items: center; }
+  .qr { width: 168px; height: 168px; flex: none; border-radius: 14px; overflow: hidden; background: #fff; padding: 6px;
+    box-shadow: 0 0 0 1px var(--edge), 0 0 40px -8px #22c3e6; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .howto { margin: 0; padding-left: 18px; line-height: 2; font-size: 14px; }
+  .msg.wait { color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .msg.warn { color: #ffd28a; } .bad { color: #fb7185; }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #22c3e655; border-top-color: #22c3e6; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .done-tick { width: 72px; height: 72px; margin: 8px auto 10px; border-radius: 50%; display: grid; place-items: center; font-size: 36px; color: #04101e;
+    background: #34d399; box-shadow: 0 0 40px #34d399aa; animation: pop .5s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes pop { from { transform: scale(.3); opacity: 0; } }
+  .skip { text-align: center; margin-top: 12px; } .skip a { color: var(--faint); }
+  @media (max-width: 520px) { .tg-pair { flex-direction: column; } }
 
   #tip { position: fixed; z-index: 10; pointer-events: none; padding: 8px 10px; border-radius: 10px; font-size: 12px; max-width: 260px;
     background: rgba(6,16,30,.92); border: 1px solid var(--edge); box-shadow: 0 10px 30px rgba(0,0,0,.5); opacity: 0; transition: opacity .12s; }
@@ -378,32 +402,48 @@
 </div>
 <div id="tip" role="tooltip"></div>
 
-<!-- Connect Telegram: sign a one-time code with your wallet, then tap the link in Telegram -->
+<!-- Welcome / Connect: 1) connect the loan wallet (one signature) 2) Telegram via QR or button 3) done → dashboard -->
 <div class="modal" id="tgModal" hidden>
-  <div class="glass" role="dialog" aria-label="Connect Telegram">
+  <div class="glass onb" role="dialog" aria-label="Connect Virgil">
     <button class="close" id="tgClose" aria-label="Close">×</button>
-    <h3>Connect Telegram</h3>
-    <div class="muted" style="font-size:13px">Get Virgil's alerts on your phone and approve or reject VAR Reviews with one tap.
-      Signing proves the loan is yours — it's free and sends no transaction.</div>
-    <div id="tgOff" class="msg" hidden>Telegram is off: add <b>TELEGRAM_BOT_TOKEN</b> to <code style="display:inline">.env</code> and restart the dashboard.</div>
-    <div id="tgForm">
-      <label for="tgWallet">Loan wallet</label>
-      <input id="tgWallet" spellcheck="false" autocomplete="off" placeholder="0x…">
-      <div class="actions">
-        <button class="btn ok" id="tgSign" type="button">Sign with my wallet</button>
-        <button class="btn" id="tgCli" type="button">No browser wallet? (demo)</button>
+    <div class="steps"><span id="st1" class="on">1 · Wallet</span><span id="st2">2 · Telegram</span><span id="st3">3 · Done</span></div>
+
+    <section id="pWallet">
+      <img src="/assets/virgil-wordmark.png" alt="Virgil" class="onb-mark">
+      <h3>Connect the wallet that holds your loan</h3>
+      <p class="muted">One signature proves the loan is yours. It's free and sends no transaction.</p>
+      <div class="actions col">
+        <button class="btn ok big" id="tgSign" type="button">🦊 Connect browser wallet</button>
+        <button class="btn big" id="tgDemo" type="button" hidden>Use the demo borrower <span class="faint" id="tgDemoAddr"></span></button>
       </div>
-    </div>
-    <div id="tgCode" hidden>
-      <div class="code" id="tgCodeText">—</div>
-      <div class="faint" style="text-align:center">one-time code · expires in 10 min</div>
-      <div class="msg">Sign it with the demo borrower key, in Terminal:</div>
-      <code id="tgCmd"></code>
-    </div>
+      <div class="faint" id="tgNoWallet" hidden>No browser wallet found — install MetaMask (or similar) with your loan's account.</div>
+    </section>
+
+    <section id="pTelegram" hidden>
+      <h3>Connect Telegram</h3>
+      <p class="muted">Get alerts on your phone and approve VAR Reviews with one tap.</p>
+      <div class="tg-pair">
+        <div class="qr" id="tgQr" aria-label="QR code to open Virgil's Telegram bot"></div>
+        <ol class="howto">
+          <li>Scan with your <b>phone camera</b></li>
+          <li>Telegram opens <b>@<span id="tgBot">bot</span></b></li>
+          <li>Tap <b>Start</b></li>
+        </ol>
+      </div>
+      <div class="actions"><a class="btn ok" id="tgLink" target="_blank" rel="noopener">Open Telegram on this computer</a></div>
+      <div class="faint" style="margin-top:8px">Or send <code style="display:inline;padding:2px 6px" id="tgStartCmd">/start CODE</code> to the bot. Code expires in <span id="tgLeft">10:00</span>.</div>
+      <div class="msg wait" id="tgWait"><span class="spin"></span> Waiting for you to tap Start…</div>
+      <div class="msg warn" id="tgAgent" hidden>⚠ Virgil isn't running, so the bot can't answer. Start it: <code>cd ~/Desktop/virgil/agent && npm run virgil -- --execute</code></div>
+    </section>
+
+    <section id="pDone" hidden style="text-align:center">
+      <div class="done-tick">✓</div>
+      <h3 id="tgDoneText">Connected</h3>
+      <p class="muted">Virgil will message you here. Opening your dashboard…</p>
+    </section>
+
     <div class="msg" id="tgMsg"></div>
-    <div class="actions" id="tgGo" hidden>
-      <a class="btn ok" id="tgLink" target="_blank" rel="noopener">Open Telegram → tap Start</a>
-    </div>
+    <div class="faint skip"><a href="#" id="tgSkip">Skip for now</a></div>
   </div>
 </div>
 
@@ -815,7 +855,8 @@ async function refresh() {
   try { data = await (await fetch("/api/status")).json(); } catch { $("updated").textContent = "server unreachable"; return; }
   const st = data.status;
   if (!st) { $("updated").textContent = "agent not running (npm run virgil)"; return; }
-  const [user, w] = Object.entries(st.wallets)[0] ?? [];
+  const mineW = localStorage.getItem("virgil.wallet");
+  const [user, w] = Object.entries(st.wallets).find(([k]) => mineW && k.toLowerCase() === mineW.toLowerCase()) ?? Object.entries(st.wallets)[0] ?? [];
   if (!w) return;
   lastWallet = w;
   const v = w.verdict ?? {}, S = stOf(v.state);
@@ -964,68 +1005,113 @@ document.querySelectorAll("#drillCard button").forEach((b) => b.onclick = async 
   document.querySelectorAll("#drillCard button").forEach((x) => (x.disabled = false));
 });
 
-// ── Connect Telegram ─────────────────────────────────────────────────
-let tgPoll = null, tgInfo = null;
+// ── Welcome / Connect (wallet → Telegram → done) ─────────────────────
+let tg = { info: null, wallet: localStorage.getItem("virgil.wallet"), code: null, expiresAt: 0, poll: null, timer: null };
 const tgMsg = (html) => ($("tgMsg").innerHTML = html);
-function tgReset() {
-  clearInterval(tgPoll); $("tgCode").hidden = true; $("tgGo").hidden = true; $("tgForm").hidden = false; tgMsg("");
-  $("tgSign").disabled = $("tgCli").disabled = false;
+const show = (id) => { for (const p of ["pWallet", "pTelegram", "pDone"]) $(p).hidden = p !== id;
+  $("st1").className = id === "pWallet" ? "on" : "ok"; $("st2").className = id === "pTelegram" ? "on" : id === "pDone" ? "ok" : ""; $("st3").className = id === "pDone" ? "on" : ""; };
+async function tgFetchInfo() { tg.info = await (await fetch("/api/telegram")).json().catch(() => ({ enabled: false })); return tg.info; }
+function tgStop() { clearInterval(tg.poll); clearInterval(tg.timer); }
+function tgClose() { tgStop(); $("tgModal").hidden = true; }
+
+async function openConnect() {
+  tgStop(); tgMsg(""); show("pWallet"); $("tgModal").hidden = false;
+  const info = await tgFetchInfo();
+  if (!info.enabled) { tgMsg("Telegram is off: add <b>TELEGRAM_BOT_TOKEN</b> to .env and restart the dashboard."); return; }
+  $("tgNoWallet").hidden = Boolean(window.ethereum); $("tgSign").disabled = !window.ethereum;
+  $("tgDemo").hidden = !info.demoWallet;
+  if (info.demoWallet) $("tgDemoAddr").textContent = `${info.demoWallet.slice(0, 6)}…${info.demoWallet.slice(-4)}`;
 }
-function tgDone(link) {
-  clearInterval(tgPoll); $("tgCode").hidden = true; $("tgForm").hidden = true;
-  if (link) { $("tgLink").href = link; $("tgGo").hidden = false; tgMsg("✅ Signature checked. Open Telegram and tap <b>Start</b> — the bot will confirm the link."); }
-  else tgMsg("✅ Signature checked, but the bot's name couldn't be fetched. Check your internet connection and try again.");
-}
-async function tgChallenge(wallet) {
+
+async function challenge(wallet) {
   const r = await post("/api/telegram/challenge", { wallet });
   if (r.error) throw new Error(r.error);
-  if (!r.watched) tgMsg(`<span style="color:#ffd28a">Note: Virgil isn't watching ${esc(r.wallet.slice(0, 10))}… yet — the bot will refuse the link.</span>`);
+  if (!r.watched) throw new Error(`Virgil isn't protecting ${r.wallet.slice(0, 6)}…${r.wallet.slice(-4)} — there's no loan here to connect.`);
   return r;
 }
-$("tgOpen").onclick = async () => {
-  tgReset(); $("tgModal").hidden = false;
-  tgInfo = await (await fetch("/api/telegram")).json().catch(() => ({ enabled: false }));
-  $("tgOff").hidden = tgInfo.enabled; $("tgForm").hidden = !tgInfo.enabled;
-  if (!$("tgWallet").value && lastWallet?.user) $("tgWallet").value = lastWallet.user;
-  $("tgSign").title = window.ethereum ? "" : "No browser wallet found (MetaMask or similar)";
-};
-$("tgClose").onclick = () => { clearInterval(tgPoll); $("tgModal").hidden = true; };
-$("tgModal").onclick = (e) => { if (e.target === $("tgModal")) $("tgClose").onclick(); };
+const busy = (on) => { $("tgSign").disabled = on || !window.ethereum; $("tgDemo").disabled = on; };
 
-// 1) Browser wallet (MetaMask or any EIP-1193 wallet): sign the exact challenge text.
+// 1a) Browser wallet: connect + sign the exact challenge text.
 $("tgSign").onclick = async () => {
-  if (!window.ethereum) return tgMsg("No browser wallet found. Install MetaMask (or similar), or use the demo option.");
-  $("tgSign").disabled = $("tgCli").disabled = true;
+  busy(true); tgMsg("Check your wallet…");
   try {
     const [account] = await window.ethereum.request({ method: "eth_requestAccounts" });
-    $("tgWallet").value = account;
-    const ch = await tgChallenge(account);
-    tgMsg("Check your wallet and sign the message…");
+    const ch = await challenge(account);
     const hex = "0x" + Array.from(new TextEncoder().encode(ch.message), (b) => b.toString(16).padStart(2, "0")).join("");
     const signature = await window.ethereum.request({ method: "personal_sign", params: [hex, account] });
     const r = await post("/api/telegram/link", { code: ch.code, signature });
     if (!r.ok) throw new Error(r.error);
-    tgDone(r.link);
-  } catch (err) { tgMsg(`<span style="color:#fb7185">${esc(err.message ?? err)}</span>`); $("tgSign").disabled = $("tgCli").disabled = false; }
+    walletConnected(ch);
+  } catch (err) { tgMsg(`<span class="bad">${esc(err.message ?? err)}</span>`); busy(false); }
 };
-
-// 2) Demo: the .env borrower signs from Terminal; we wait for the signature.
-$("tgCli").onclick = async () => {
+// 1b) Demo borrower (the .env key, this Mac only): one click.
+$("tgDemo").onclick = async () => {
+  busy(true); tgMsg("");
   try {
-    const ch = await tgChallenge($("tgWallet").value.trim());
-    $("tgForm").hidden = true; $("tgCode").hidden = false;
-    $("tgCodeText").textContent = ch.code;
-    $("tgCmd").textContent = `cd ~/Desktop/virgil/agent && npm run telegram:sign -- ${ch.code}`;
-    tgMsg($("tgMsg").innerHTML || "Waiting for the signature…");
-    tgPoll = setInterval(async () => {
-      const r = await (await fetch(`/api/telegram/link?code=${ch.code}`)).json().catch(() => ({}));
-      if (r.signed) tgDone(r.link);
-      if (Date.now() / 1000 > ch.expiresAt) { clearInterval(tgPoll); tgMsg("Code expired — close and start again."); }
-    }, 2000);
-  } catch (err) { tgMsg(`<span style="color:#fb7185">${esc(err.message ?? err)}</span>`); }
+    const ch = await challenge(tg.info.demoWallet);
+    const r = await post("/api/telegram/demo-link", { code: ch.code });
+    if (!r.ok) throw new Error(r.error);
+    walletConnected(ch);
+  } catch (err) { tgMsg(`<span class="bad">${esc(err.message ?? err)}</span>`); busy(false); }
 };
 
-refresh(); feed(); drillState();
+// 2) Telegram: QR + button + code; wait until the bot links this chat.
+async function walletConnected(ch) {
+  tg.wallet = ch.wallet; tg.code = ch.code; tg.expiresAt = ch.expiresAt;
+  localStorage.setItem("virgil.wallet", ch.wallet); refresh();
+  busy(false); tgMsg(""); show("pTelegram");
+  $("tgBot").textContent = tg.info.bot ?? "bot";
+  $("tgStartCmd").textContent = `/start ${ch.code}`;
+  $("tgLink").href = `https://t.me/${tg.info.bot}?start=${ch.code}`;
+  $("tgQr").innerHTML = await (await fetch(`/api/telegram/qr?code=${ch.code}`)).text();
+  const tick = () => { const l = Math.max(0, tg.expiresAt - Math.floor(Date.now() / 1000)); $("tgLeft").textContent = `${Math.floor(l / 60)}:${String(l % 60).padStart(2, "0")}`;
+    if (!l) { tgStop(); $("tgWait").hidden = true; tgMsg('Code expired. <a href="#" id="tgAgain">Start again</a>'); $("tgAgain").onclick = (e) => { e.preventDefault(); openConnect(); }; } };
+  tick(); tg.timer = setInterval(tick, 1000);
+  $("tgWait").hidden = false;
+  tg.poll = setInterval(async () => {
+    const r = await (await fetch(`/api/telegram/link?code=${tg.code}`)).json().catch(() => ({}));
+    $("tgAgent").hidden = !(r.botAgeSec == null || r.botAgeSec > 60);
+    if (r.linked?.length) return connected(r.linked[0]);
+    if (r.failed) { tgStop(); $("tgWait").hidden = true; tgMsg('The bot couldn\'t use that code (it may have expired). <a href="#" id="tgAgain">Start again</a>'); $("tgAgain").onclick = (e) => { e.preventDefault(); openConnect(); }; }
+  }, 1500);
+}
+
+// 3) Done → back to the dashboard.
+function connected(name) {
+  tgStop(); show("pDone"); tgMsg("");
+  $("tgDoneText").textContent = `Connected as ${name}`;
+  tgChip(); refresh();
+  setTimeout(tgClose, 2200);
+}
+
+$("tgOpen").onclick = openConnect;
+$("tgClose").onclick = tgClose;
+$("tgSkip").onclick = (e) => { e.preventDefault(); sessionStorage.setItem("virgil.skipConnect", "1"); tgClose(); };
+$("tgModal").onclick = (e) => { if (e.target === $("tgModal")) tgClose(); };
+
+// First visit: if Telegram is on and this loan has no linked chat, show the welcome flow.
+(async function welcome() {
+  if (sessionStorage.getItem("virgil.skipConnect")) return;
+  const info = await tgFetchInfo();
+  if (!info.enabled) return;
+  const w = tg.wallet ?? info.demoWallet;
+  if (w && info.links.some((l) => l.wallet.toLowerCase() === w.toLowerCase())) return;
+  openConnect();
+})();
+
+// The chip shows who's linked to the loan on screen; click it to link another account.
+async function tgChip() {
+  const info = await (await fetch("/api/telegram")).json().catch(() => null);
+  const chip = $("tgOpen");
+  const mine = (info?.links ?? []).filter((l) => lastWallet?.user && l.wallet.toLowerCase() === lastWallet.user.toLowerCase());
+  const names = [...new Set(mine.map((l) => l.name))];
+  chip.classList.toggle("linked", names.length > 0);
+  chip.textContent = names.length ? `✈ ${names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(", ")}` : "✈ Connect Telegram";
+  chip.dataset.tip = names.length ? esc(`Telegram linked: ${names.join(", ")} · click to link another account`) : "";
+}
+
+refresh(); feed(); drillState(); tgChip();
+setInterval(tgChip, 4000);
 setInterval(refresh, 3000); setInterval(feed, 10000); setInterval(drillState, 15000);
 </script>
 </body>

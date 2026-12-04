@@ -50,10 +50,9 @@ const latest = {}; // last report per wallet, for the dashboard (agent/data/stat
 
 const stamp = () => new Date().toISOString().slice(11, 19);
 const log = (line) => console.log(`[${stamp()}] ${line}`);
-// Telegram (optional): alerts + VAR Review buttons. Owner chat from .env; borrowers link more chats from the dashboard.
+// Telegram (optional): alerts + VAR Review buttons, only to chats linked from the dashboard.
 const telegram = process.env.TELEGRAM_BOT_TOKEN?.trim() ? createTelegram({
-  token: process.env.TELEGRAM_BOT_TOKEN.trim(), ownerChatId: process.env.TELEGRAM_CHAT_ID?.trim() || null,
-  ownerWallet: new ethers.Wallet(keys.borrower).address, watched: wallets, state, latest: () => latest,
+  token: process.env.TELEGRAM_BOT_TOKEN.trim(), watched: wallets, state, latest: () => latest,
   decisionsDir: DEFAULT_DECISIONS_DIR, log,
 }) : null;
 const notifier = createNotifier(telegram, { log, dryRun: !execute }); // null without a token → no messages
@@ -99,12 +98,13 @@ async function glance() {
 }
 
 log(`Virgil starting · ${execute ? "LIVE (--execute)" : "DRY RUN"} · wallets ${wallets.join(", ")}`);
-log(`Telegram: ${telegram ? `on · owner chat ${telegram.ownerChatId ?? "none"} · ${telegram.links().length} linked chat(s) · buttons + /status` : "off (set TELEGRAM_BOT_TOKEN)"}`);
 if (telegram) {
+  const n = telegram.links().length;
+  log(`Telegram: on · @${(await telegram.botName()) ?? "?"} · ${n} linked chat(s)${n ? "" : " — link one from the dashboard (✈ Connect Telegram)"}`);
   const r = await notifier.broadcast(`${execute ? "" : "[DRY RUN] "}Virgil started · watching ${wallets.length} wallet(s)`);
   if (r.some((x) => !x.ok)) log("Telegram start message failed for some chats — continuing");
-  telegram.poll(() => stopping); // listens for buttons and commands; never throws
-}
+  telegram.poll(() => stopping); // listens for link codes, buttons and commands; never throws
+} else log("Telegram: off (set TELEGRAM_BOT_TOKEN)");
 log(`Reasons: ${reasoner ? "LLM (claude-haiku-5-5), template fallback" : "template (no ANTHROPIC_API_KEY)"}`);
 log(`Intervals: calm ${intervals.calm}s · watch ${intervals.watch}s · pressure ${intervals.pressure}s · ` +
   `frozen ${intervals.frozen}s · wake-up ${intervals.wakeOn ? `≥ ${intervals.wakePct}% every 30s` : "off"} · loan glance every 10s`);

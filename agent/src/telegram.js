@@ -1,13 +1,16 @@
 // Virgil's Telegram bot: sends alerts, routes them to the right chats, and takes VAR Review
 // decisions from buttons.
 //
-// - Who hears about a wallet: the owner chat (TELEGRAM_CHAT_ID, for the .env borrower) and every
-//   chat linked to that wallet with a signed code (see telegramLink.js).
+// - Who hears about a wallet: ONLY chats linked to it from the dashboard with a signed code
+//   (see telegramLink.js). Unlinked chats get no messages and no replies, except an answer to a
+//   /start <code> link attempt.
 // - Buttons can ONLY answer an open VAR Review for a wallet that chat is linked to. A tap writes the
 //   same decision file as the dashboard; the agent applies it on its next check and re-checks prices.
 //   Telegram can never start a rescue, move funds, change limits or run drills.
 // - Long polling (getUpdates): no public server needed. Never throws; errors back off and retry.
 
+import fs from "node:fs";
+import path from "node:path";
 import { ethers } from "ethers";
 import { writeDecision, REVIEW } from "./review.js";
 import { takePending, loadLinks, saveLinks, DEFAULT_TELEGRAM_DIR } from "./telegramLink.js";
@@ -32,7 +35,7 @@ const HELP = [
 
 /**
  * @param opts {
- *   token, ownerChatId?, ownerWallet?,          // owner chat from .env, linked to the .env borrower
+ *   token,
  *   watched: string[],                           // wallets this agent protects
  *   state,                                       // agent saved state (to find reviews)
  *   latest: () => { [wallet]: snapshot },        // last report per wallet (for /status)
@@ -42,10 +45,8 @@ const HELP = [
 export function createTelegram(opts) {
   const { token, watched, state, decisionsDir, fetchFn = globalThis.fetch, log = () => {} } = opts;
   if (!/^\d+:[\w-]{30,}$/.test(token ?? "")) throw new Error("Config: TELEGRAM_BOT_TOKEN has an invalid format");
-  if (opts.ownerChatId && !/^-?\d+$/.test(String(opts.ownerChatId))) throw new Error("Config: TELEGRAM_CHAT_ID must be a number");
   const dir = opts.dir ?? DEFAULT_TELEGRAM_DIR;
   const now = opts.now ?? (() => Math.floor(Date.now() / 1000));
-  const owner = opts.ownerChatId ? { chatId: String(opts.ownerChatId), wallet: opts.ownerWallet ? ethers.getAddress(opts.ownerWallet) : null } : null;
   const watchedSet = new Set(watched.map((w) => ethers.getAddress(w)));
   let links = loadLinks(dir);
   const reviewMsgs = new Map(); // reviewId → [{ chatId, messageId, text }]
@@ -71,19 +72,13 @@ export function createTelegram(opts) {
     ...(buttons ? { reply_markup: { inline_keyboard: [buttons] } } : {}),
   });
 
-  /** Chats that hear about `wallet`. */
-  function chatsFor(wallet) {
+  /** Chats that hear about `wallet` (linked from the dashboard). */
+  const chatsFor = (wallet) => {
     const w = ethers.getAddress(wallet);
-    const out = new Set(links.filter((l) => l.wallet === w).map((l) => l.chatId));
-    if (owner && (!owner.wallet || owner.wallet === w)) out.add(owner.chatId);
-    return [...out];
-  }
-  const allChats = () => [...new Set([...(owner ? [owner.chatId] : []), ...links.map((l) => l.chatId)])];
-  const walletsOf = (chatId) => {
-    const ws = links.filter((l) => l.chatId === String(chatId)).map((l) => l.wallet);
-    if (owner?.chatId === String(chatId)) ws.unshift(owner.wallet ?? [...watchedSet][0]);
-    return [...new Set(ws.filter(Boolean))];
+    return [...new Set(links.filter((l) => l.wallet === w).map((l) => l.chatId))];
   };
+  const allChats = () => [...new Set(links.map((l) => l.chatId))];
+  const walletsOf = (chatId) => [...new Set(links.filter((l) => l.chatId === String(chatId)).map((l) => l.wallet))];
 
   /** Send a VAR Review with buttons to every chat for the wallet; remembers the messages. */
   async function sendReview(wallet, reviewId, text) {
@@ -155,21 +150,28 @@ export function createTelegram(opts) {
     const start = /^\/start(?:@\w+)?(?:\s+(\S+))?$/.exec(text);
     if (start && start[1]) {
       const r = takePending(dir, start[1], now());
-      if (!r.ok) return send(chatId, `❌ Couldn't link: ${r.error}. Make a new link on the dashboard (codes last 10 minutes and work once).`);
-      if (!watchedSet.has(r.wallet)) return send(chatId, `❌ Virgil isn't protecting ${short(r.wallet)} yet, so there's nothing to link.`);
-      if (!links.some((l) => l.chatId === chatId && l.wallet === r.wallet)) {
-        links = [...links, { chatId, wallet: r.wallet, linkedAt: now() }];
-        saveLinks(dir, links);
+      if (!r.ok) {
+        log(`Telegram: link attempt with code ${start[1]} failed: ${r.error}`);
+        return send(chatId, `❌ Couldn't link: ${r.error}. Make a new code on the dashboard (codes last 10 minutes and work once).`);
       }
+      if (!watchedSet.has(r.wallet)) {
+        log(`Telegram: link attempt for ${r.wallet} refused: not a watched wallet`);
+        return send(chatId, `❌ Virgil isn't protecting ${short(r.wallet)} yet, so there's nothing to link.`);
+      }
+      // Display name for the dashboard (username if set, else first name). Re-linking refreshes it.
+      const name = msg.from?.username ? `@${msg.from.username}` : (msg.from?.first_name ?? null);
+      links = [...links.filter((l) => !(l.chatId === chatId && l.wallet === r.wallet)), { chatId, wallet: r.wallet, name, linkedAt: now() }];
+      saveLinks(dir, links);
       log(`Telegram: chat ${chatId} linked to ${r.wallet}`);
       return send(chatId, `✅ Connected to loan ${short(r.wallet)}.\nYou'll get Virgil's alerts here, and you can approve or reject VAR Reviews with the buttons.\n\n${statusText(chatId)}`);
     }
+    // Not linked → stay silent (only a /start <code> attempt above gets an answer).
+    if (!walletsOf(chatId).length) return null;
     if (/^\/status/.test(text)) return send(chatId, statusText(chatId));
     if (/^\/unlink/.test(text)) {
-      const had = links.some((l) => l.chatId === chatId);
       links = links.filter((l) => l.chatId !== chatId); saveLinks(dir, links);
-      if (owner?.chatId === chatId) return send(chatId, (had ? "Linked loans removed. " : "") + "This is the owner chat (TELEGRAM_CHAT_ID in .env): remove it there to stop all alerts.");
-      return send(chatId, had ? "Unlinked. You won't get alerts here any more." : "Nothing was linked to this chat.");
+      log(`Telegram: chat ${chatId} unlinked`);
+      return send(chatId, "Unlinked. You won't get alerts here any more. Link again from the dashboard any time.");
     }
     return send(chatId, HELP);
   }
@@ -186,11 +188,16 @@ export function createTelegram(opts) {
   async function poll(shouldStop, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
     await api("deleteWebhook", {}); // polling and webhooks can't both be on
     while (!shouldStop()) {
+      // Heartbeat for the dashboard ("is the bot listening?"); best effort.
+      try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "bot-alive.json"), JSON.stringify({ at: now() })); } catch { /* ignore */ }
       const r = await api("getUpdates", { offset, timeout: POLL_SEC, allowed_updates: ["message", "callback_query"] }, (POLL_SEC + 10) * 1000);
       if (!r.ok) { if (r.error !== "timeout") log(`Telegram polling: ${r.error} — retrying`); await sleep(5_000); continue; }
       for (const u of r.result) { offset = u.update_id + 1; await handleUpdate(u); }
     }
   }
 
-  return { api, send, sendReview, closeReview, chatsFor, allChats, handleUpdate, poll, statusText, links: () => links, ownerChatId: owner?.chatId ?? null };
+  /** The bot's @username (for logs), or null. */
+  const botName = async () => { const r = await api("getMe", {}); return r.ok ? r.result.username : null; };
+
+  return { api, send, sendReview, closeReview, chatsFor, allChats, handleUpdate, poll, statusText, botName, links: () => links };
 }

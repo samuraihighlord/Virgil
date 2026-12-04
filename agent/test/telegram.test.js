@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ethers } from "ethers";
-import { newCode, challengeMessage, verifyLink, writePending, takePending, hasPending, loadLinks, CODE, LINK_TTL_SEC } from "../src/telegramLink.js";
+import { newCode, challengeMessage, verifyLink, writePending, takePending, hasPending, loadLinks, saveLinks, CODE, LINK_TTL_SEC } from "../src/telegramLink.js";
 import { createTelegram } from "../src/telegram.js";
 import { takeDecision } from "../src/review.js";
 
@@ -52,7 +52,8 @@ test("pending links are one-use and re-verified when taken", async () => {
 });
 
 // ── bot ──────────────────────────────────────────────────────────────
-function setup({ ownerChatId = "999", review } = {}) {
+/** A bot whose borrower wallet is already linked to chat 999 (as if done from the dashboard). */
+function setup({ linked = true, review } = {}) {
   const dir = tmp(), decisionsDir = tmp(), calls = [];
   let msgId = 0;
   const fetchFn = async (url, init) => {
@@ -62,27 +63,29 @@ function setup({ ownerChatId = "999", review } = {}) {
   };
   const state = { wallets: { [borrower.address.toLowerCase()]: { review: review ?? null } } };
   const latest = { [borrower.address]: { time: NOW - 30, verdict: { state: "CALM", score: 167n * 10n ** 16n, gapBps: 10n }, loan: { ok: true, benchTinybars: 15_000_000_000n } } };
-  const bot = createTelegram({ token: TOKEN, ownerChatId, ownerWallet: borrower.address, watched: [borrower.address], state,
+  if (linked) saveLinks(dir, [{ chatId: "999", wallet: borrower.address, name: "@jay", linkedAt: NOW }]);
+  const bot = createTelegram({ token: TOKEN, watched: [borrower.address], state,
     latest: () => latest, decisionsDir, dir, fetchFn, now: () => NOW });
   const sent = () => calls.filter((c) => c.method === "sendMessage");
   return { bot, calls, sent, dir, decisionsDir, state };
 }
-const msg = (chatId, text) => ({ message: { chat: { id: Number(chatId), type: "private" }, text } });
+const msg = (chatId, text) => ({ message: { chat: { id: Number(chatId), type: "private" }, from: { id: Number(chatId), username: "jay_phone" }, text } });
 const tap = (chatId, data) => ({ callback_query: { id: "q1", data, from: { id: Number(chatId), username: "jay" }, message: { chat: { id: Number(chatId) } } } });
 const pendingReview = () => ({ id: "r1800000000", status: "PENDING", expiresAt: NOW + 600 });
 
 test("bad config is refused", () => {
   assert.throws(() => createTelegram({ token: "nope", watched: [], state: { wallets: {} } }), /invalid format/);
-  assert.throws(() => createTelegram({ token: TOKEN, ownerChatId: "@me", watched: [], state: { wallets: {} } }), /must be a number/);
 });
 
 test("/start <code> links the chat to the signed wallet; alerts then reach it", async () => {
-  const { bot, sent, dir } = setup();
+  const { bot, sent, dir } = setup({ linked: false });
+  assert.deepEqual(bot.chatsFor(borrower.address), []); // nobody hears anything until linked
   const req = await signedRequest(); writePending(dir, req);
   await bot.handleUpdate(msg("555", `/start ${req.code}`));
   assert.match(sent().at(-1).body.text, /Connected to loan/);
-  assert.deepEqual(loadLinks(dir).map((l) => [l.chatId, l.wallet]), [["555", borrower.address]]);
-  assert.deepEqual(bot.chatsFor(borrower.address).sort(), ["555", "999"]);
+  assert.deepEqual(loadLinks(dir).map((l) => [l.chatId, l.wallet, l.name]), [["555", borrower.address, "@jay_phone"]]);
+  assert.deepEqual(bot.chatsFor(borrower.address), ["555"]);
+  assert.deepEqual(bot.allChats(), ["555"]);
   // The same code can't be used twice (e.g. by someone who saw the link).
   await bot.handleUpdate(msg("666", `/start ${req.code}`));
   assert.match(sent().at(-1).body.text, /Couldn't link/);
@@ -90,7 +93,7 @@ test("/start <code> links the chat to the signed wallet; alerts then reach it", 
 });
 
 test("a wallet Virgil doesn't protect can't be linked", async () => {
-  const { bot, sent, dir } = setup();
+  const { bot, sent, dir } = setup({ linked: false });
   const req = await signedRequest(stranger); writePending(dir, req);
   await bot.handleUpdate(msg("555", `/start ${req.code}`));
   assert.match(sent().at(-1).body.text, /isn't protecting/);
@@ -127,22 +130,22 @@ test("a chat not linked to the wallet can't decide; closed or unknown reviews ca
   assert.match(s2.calls.at(-1).body.text, /Unknown button/);
 });
 
-test("/status, /unlink, help, and group chats are ignored", async () => {
-  const { bot, sent, dir } = setup();
+test("linked chats get /status, help and /unlink; unlinked chats get no reply; groups ignored", async () => {
+  const { bot, sent } = setup();
   await bot.handleUpdate(msg("999", "/status"));
   assert.match(sent().at(-1).body.text, /Holding the Line[\s\S]*Health 1.67 · price gap 0.10% · Bench 150.00 HBAR/);
-  await bot.handleUpdate(msg("555", "/status"));
-  assert.match(sent().at(-1).body.text, /No loan is linked/);
-  await bot.handleUpdate(msg("555", "hi"));
+  await bot.handleUpdate(msg("999", "hi"));
   assert.match(sent().at(-1).body.text, /Connect Telegram/);
 
-  const req = await signedRequest(); writePending(dir, req);
-  await bot.handleUpdate(msg("555", `/start ${req.code}`));
-  await bot.handleUpdate(msg("555", "/unlink"));
-  assert.match(sent().at(-1).body.text, /Unlinked/);
-  assert.deepEqual(bot.chatsFor(borrower.address), ["999"]);
+  const quiet = sent().length;
+  for (const t of ["/status", "hi", "/start", "/unlink"]) await bot.handleUpdate(msg("555", t));
+  assert.equal(sent().length, quiet); // not linked → silent
+
   await bot.handleUpdate(msg("999", "/unlink"));
-  assert.match(sent().at(-1).body.text, /owner chat/);
+  assert.match(sent().at(-1).body.text, /Unlinked/);
+  assert.deepEqual(bot.chatsFor(borrower.address), []);
+  await bot.handleUpdate(msg("999", "/status"));
+  assert.equal(sent().at(-1).body.text.startsWith("Unlinked"), true); // silent again after unlinking
 
   const before = sent().length;
   await bot.handleUpdate({ message: { chat: { id: -100, type: "group" }, text: "/status" } });

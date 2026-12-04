@@ -16,7 +16,7 @@ import { DEFAULT_STATUS_PATH } from "../agent/src/status.js";
 import { DEFAULT_DECISIONS_DIR } from "../agent/src/actions.js";
 import { writeDecision } from "../agent/src/review.js";
 import { setDrill, getDrill, MODES } from "../agent/src/drills.js";
-import { newCode, challengeMessage, verifyLink, writePending, hasPending, toAddress, LINK_TTL_SEC, CODE, DEFAULT_TELEGRAM_DIR } from "../agent/src/telegramLink.js";
+import { newCode, challengeMessage, verifyLink, writePending, hasPending, toAddress, loadLinks, addressOfKey, signLinkWithKey, qrSvg, LINK_TTL_SEC, CODE, DEFAULT_TELEGRAM_DIR } from "../agent/src/telegramLink.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -76,6 +76,25 @@ async function telegramBot() {
   return botName;
 }
 const challenges = new Map(); // code → { wallet, expiresAt } (in memory; codes last 10 min)
+const codes = new Map();      // code → { wallet, createdAt } for signed codes (QR + "linked yet?")
+// Demo borrower (the .env key): one-click signing on THIS Mac only (server listens on 127.0.0.1).
+// Real borrowers sign in their own wallet. Off with --no-demo-wallet.
+const DEMO_KEY = process.argv.includes("--no-demo-wallet") ? null : process.env.BORROWER_PRIVATE_KEY?.trim() || null;
+const DEMO_WALLET = DEMO_KEY ? addressOfKey(DEMO_KEY) : null;
+// Seconds since the agent's Telegram bot last polled (it writes a heartbeat every ≤ 25 s), or null.
+const botAge = () => { try { return nowSec() - JSON.parse(fs.readFileSync(path.join(DEFAULT_TELEGRAM_DIR, "bot-alive.json"), "utf8")).at; } catch { return null; } };
+function linkedFor(wallet, since = 0) {
+  return loadLinks(DEFAULT_TELEGRAM_DIR).filter((l) => l.wallet.toLowerCase() === wallet.toLowerCase() && (l.linkedAt ?? 0) >= since)
+    .map((l) => l.name ?? "Telegram account");
+}
+function savePendingLink(ch, code, signature) {
+  const v = verifyLink({ wallet: ch.wallet, code, expiresAt: ch.expiresAt, signature });
+  if (!v.ok) return v;
+  writePending(DEFAULT_TELEGRAM_DIR, { wallet: v.wallet, code, expiresAt: ch.expiresAt, signature });
+  challenges.delete(code);
+  codes.set(code, { wallet: v.wallet, createdAt: nowSec(), expiresAt: ch.expiresAt });
+  return v;
+}
 const nowSec = () => Math.floor(Date.now() / 1000);
 const tgLink = (bot, code) => (bot ? `https://t.me/${bot}?start=${code}` : null);
 
@@ -105,7 +124,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { items: await matchReports() });
     }
     if (req.method === "GET" && url.pathname === "/api/telegram") {
-      return send(res, 200, { enabled: Boolean(TG_TOKEN), bot: await telegramBot() });
+      // Linked accounts (wallet + display name only; chat IDs stay in the agent's file).
+      const links = loadLinks(DEFAULT_TELEGRAM_DIR).map((l) => ({ wallet: l.wallet, name: l.name ?? "Telegram account" }));
+      return send(res, 200, { enabled: Boolean(TG_TOKEN), bot: await telegramBot(), links, demoWallet: DEMO_WALLET, botAgeSec: botAge() });
     }
     // Message to sign for a code (used by the page and by `npm run telegram:sign`). Local only.
     if (req.method === "GET" && url.pathname === "/api/telegram/challenge") {
@@ -114,8 +135,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { code, wallet: ch.wallet, expiresAt: ch.expiresAt, message: challengeMessage(ch.wallet, code, ch.expiresAt) });
     }
     if (req.method === "GET" && url.pathname === "/api/telegram/link") {
-      const code = url.searchParams.get("code");
-      return send(res, 200, { signed: hasPending(DEFAULT_TELEGRAM_DIR, code), link: tgLink(await telegramBot(), code) });
+      const code = url.searchParams.get("code"), c = codes.get(code);
+      const pending = hasPending(DEFAULT_TELEGRAM_DIR, code);
+      const linked = c ? linkedFor(c.wallet, c.createdAt) : [];
+      // pending gone + no new link → the bot refused it (expired / not watched): say so.
+      return send(res, 200, { signed: pending || Boolean(c), pending, linked, failed: Boolean(c) && !pending && !linked.length,
+        link: tgLink(await telegramBot(), code), botAgeSec: botAge() });
+    }
+    if (req.method === "GET" && url.pathname === "/api/telegram/qr") {
+      const code = url.searchParams.get("code"), bot = await telegramBot();
+      if (!codes.has(code) || !bot) return send(res, 404, { error: "unknown code" });
+      return send(res, 200, await qrSvg(tgLink(bot, code)), "image/svg+xml");
     }
     if (req.method === "GET" && url.pathname === "/api/drill") {
       return send(res, 200, await getDrill(config.testnetRpcUrl, config.adapterAddress));
@@ -150,10 +180,18 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/telegram/link") {
         const code = String(body.code ?? ""), ch = CODE.test(code) ? challenges.get(code) : null;
         if (!ch) return send(res, 404, { error: "unknown or expired code — start again" });
-        const v = verifyLink({ wallet: ch.wallet, code, expiresAt: ch.expiresAt, signature: String(body.signature ?? "") });
+        const v = savePendingLink(ch, code, String(body.signature ?? ""));
         if (!v.ok) return send(res, 400, { error: v.error });
-        writePending(DEFAULT_TELEGRAM_DIR, { wallet: v.wallet, code, expiresAt: ch.expiresAt, signature: body.signature });
-        challenges.delete(code);
+        return send(res, 200, { ok: true, link: tgLink(await telegramBot(), code) });
+      }
+
+      if (url.pathname === "/api/telegram/demo-link") {
+        if (!DEMO_KEY) return send(res, 403, { error: "demo wallet is off" });
+        const code = String(body.code ?? ""), ch = CODE.test(code) ? challenges.get(code) : null;
+        if (!ch) return send(res, 404, { error: "unknown or expired code — start again" });
+        if (ch.wallet !== DEMO_WALLET) return send(res, 400, { error: "the demo key only signs for the demo borrower" });
+        const v = savePendingLink(ch, code, await signLinkWithKey(DEMO_KEY, ch.wallet, code, ch.expiresAt));
+        if (!v.ok) return send(res, 400, { error: v.error });
         return send(res, 200, { ok: true, link: tgLink(await telegramBot(), code) });
       }
 
