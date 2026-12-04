@@ -82,12 +82,12 @@ export function createDemoChain({ config, keys, readers, log = console.log }) {
 
   /** Back to the baseline: drill NORMAL, guardian set, 400 HBAR · 1.50 · Bench 210. */
   async function reset({ dryRun = false } = {}) {
-    if (!dryRun) await drill("NORMAL");
+    const drillTx = dryRun ? null : await drill("NORMAL");
     const steps = planReset(await loan(), BASELINE);
     if (dryRun) return { steps, txs: [] };
     await ensureGuardian();
     const txs = await run(steps);
-    return { steps, txs, loan: await loan() };
+    return { steps, txs, drillChanged: Boolean(drillTx), loan: await loan() };
   }
 
   /** Borrow or repay so the current collateral sits at `scoreBps` (game attacks). */

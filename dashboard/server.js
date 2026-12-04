@@ -16,6 +16,10 @@ import { DEFAULT_STATUS_PATH } from "../agent/src/status.js";
 import { DEFAULT_DECISIONS_DIR } from "../agent/src/actions.js";
 import { writeDecision } from "../agent/src/review.js";
 import { setDrill, getDrill, MODES } from "../agent/src/drills.js";
+import { createReaders } from "../agent/src/readers/index.js";
+import { DEFAULT_STATE_PATH } from "../agent/src/state.js";
+import { createDemoChain, readAgentStatus } from "../agent/src/demoChain.js";
+import { createGame } from "../agent/src/game.js";
 import { newCode, challengeMessage, verifyLink, writePending, hasPending, toAddress, loadLinks, addressOfKey, signLinkWithKey, qrSvg, LINK_TTL_SEC, CODE, DEFAULT_TELEGRAM_DIR } from "../agent/src/telegramLink.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -96,6 +100,30 @@ function savePendingLink(ch, code, signature) {
   return v;
 }
 const nowSec = () => Math.floor(Date.now() / 1000);
+
+// ── "Try to score on Virgil" (BUILD-SPEC §19.1): demo borrower + drills only ──
+// The game sends the demo borrower's own transactions and labelled drills; the RUNNING Virgil
+// does the defending. Off unless the server has --drills and the demo borrower key.
+const game = DRILLS && DEMO_KEY ? (() => {
+  const readers = createReaders(config);
+  const demo = createDemoChain({ config, keys, readers, log: () => {} });
+  const readWalletState = () => {
+    try { return JSON.parse(fs.readFileSync(DEFAULT_STATE_PATH, "utf8")).wallets?.[DEMO_WALLET.toLowerCase()] ?? null; } catch { return null; }
+  };
+  const tiny = (wei) => wei / 10n ** 10n;
+  const checks = async () => {
+    const why = [], age = botAge();
+    if (age === null || age > 60) why.push("Virgil isn't running (no heartbeat) — start it: npm run service -- start");
+    try {
+      const agent = addressOfKey(keys.agent);
+      if (tiny(await readers.testnet.getBalance(agent)) < 20n * 10n ** 8n) why.push("Virgil's agent wallet is below 20 HBAR (fees for rescues come first).");
+      if (tiny(await readers.testnet.getBalance(DEMO_WALLET)) < 50n * 10n ** 8n) why.push("The demo borrower has under 50 HBAR free.");
+    } catch (err) { why.push(`Couldn't read balances: ${err.shortMessage ?? err.message}`); }
+    return why;
+  };
+  return createGame({ demo, readStatus: () => readAgentStatus(DEMO_WALLET), readWalletState, checks });
+})() : null;
+let gameInfo = { at: 0, data: null };
 const tgLink = (bot, code) => (bot ? `https://t.me/${bot}?start=${code}` : null);
 
 // ── routes ─────────────────────────────────────────────────────────────
@@ -147,6 +175,11 @@ const server = http.createServer(async (req, res) => {
       if (!codes.has(code) || !bot) return send(res, 404, { error: "unknown code" });
       return send(res, 200, await qrSvg(tgLink(bot, code)), "image/svg+xml");
     }
+    if (req.method === "GET" && url.pathname === "/api/game") {
+      if (!game) return send(res, 200, { enabled: false, why: "Start the dashboard with --drills (demo borrower key in .env) to play." });
+      if (Date.now() - gameInfo.at > 3_000 || gameInfo.data?.current) gameInfo = { at: Date.now(), data: await game.info() }; // balances cached 3 s
+      return send(res, 200, { enabled: true, ...gameInfo.data });
+    }
     if (req.method === "GET" && url.pathname === "/api/drill") {
       return send(res, 200, await getDrill(config.testnetRpcUrl, config.adapterAddress));
     }
@@ -193,6 +226,13 @@ const server = http.createServer(async (req, res) => {
         const v = savePendingLink(ch, code, await signLinkWithKey(DEMO_KEY, ch.wallet, code, ch.expiresAt));
         if (!v.ok) return send(res, 400, { error: v.error });
         return send(res, 200, { ok: true, link: tgLink(await telegramBot(), code) });
+      }
+
+      if (url.pathname === "/api/game/play") {
+        if (!game) return send(res, 403, { error: "game is off (start the dashboard with --drills)" });
+        const round = await game.play(String(body.attack ?? "")).catch((err) => ({ error: err.message }));
+        gameInfo.at = 0;
+        return round.error ? send(res, 409, round) : send(res, 200, { ok: true, round });
       }
 
       if (url.pathname === "/api/drill") {

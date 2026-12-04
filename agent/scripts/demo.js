@@ -43,11 +43,13 @@ async function main() {
     }
     const started = Math.floor(Date.now() / 1000);
     console.log("Resetting to the baseline (400 HBAR · score 1.50 · Bench 210 · drill NORMAL)…");
-    const { txs } = await demo.reset();
+    const { txs, drillChanged } = await demo.reset();
     console.log(txs.length ? `${txs.length} transaction(s) confirmed.` : "Loan already at the baseline.");
     await show();
     process.stdout.write("Waiting for Virgil to report CALM… ");
-    const st = await waitForCalm(wallet, { since: started });
+    // After a drill switch Virgil must re-check (a Red Card needs 3 good checks); otherwise the
+    // reset only moved the score within/into Holding the Line, so its last CALM still holds.
+    const st = await waitForCalm(wallet, { since: drillChanged ? started : 0 });
     console.log(st ? "CALM ✓" : "not yet (is Virgil running? a Red Card needs 3 good checks to clear)");
     return;
   }

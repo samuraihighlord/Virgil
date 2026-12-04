@@ -259,6 +259,33 @@
   .qr { width: 168px; height: 168px; flex: none; border-radius: 14px; overflow: hidden; background: #fff; padding: 6px;
     box-shadow: 0 0 0 1px var(--edge), 0 0 40px -8px #22c3e6; }
   .qr svg { width: 100%; height: 100%; display: block; }
+  /* ── Game: "Try to score on Virgil" ── */
+  .chip.play { cursor: pointer; font: inherit; font-size: 12px; color: #ffe7a8; border-color: #f5c24255; background: #f5c24214; }
+  .chip.play:hover { background: #f5c2422a; } .chip.play.on { border-color: #f5c242; box-shadow: 0 0 12px -2px #f5c242; }
+  .game { width: min(760px, 95vw) !important; padding: 24px 26px 18px; max-height: 92vh; overflow: auto; }
+  .board { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 6px 0 14px; }
+  .board .side { text-align: center; } .board .who { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+  .board .pts { font: 800 46px/1 ui-rounded, system-ui; } .board .v { color: #8fe9ff; text-shadow: 0 0 24px #22c3e6aa; }
+  .board .m { color: #ffb4c0; text-shadow: 0 0 24px #f43f5e88; } .board .dash { font-size: 30px; color: var(--faint); }
+  .attacks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .atk { border: 1px solid var(--edge); border-radius: 14px; padding: 12px 14px; background: rgba(255,255,255,.04); display: flex; flex-direction: column; gap: 6px; }
+  .atk h4 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; align-items: baseline; }
+  .atk h4 span { font-size: 11px; color: var(--faint); font-weight: 500; }
+  .atk p { margin: 0; font-size: 12.5px; color: var(--muted); } .atk p b { color: var(--text); font-weight: 600; }
+  .atk .btn { margin-top: 4px; align-self: flex-start; padding: 7px 14px; font-size: 13px; background: #f5c24222; border-color: #f5c242; }
+  .round { margin-top: 14px; border: 1px solid #f5c24266; border-radius: 14px; padding: 12px 14px; background: #f5c2420d; }
+  .round h4 { margin: 0 0 6px; font-size: 14px; } .round ol { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.7; }
+  .phase { display: flex; gap: 6px; margin-bottom: 8px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+  .phase span { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--edge); color: var(--faint); }
+  .phase span.on { color: #ffe7a8; border-color: #f5c242; background: #f5c24222; } .phase span.ok { color: #34d399; border-color: #34d39966; }
+  .blocked { margin-top: 10px; font-size: 12.5px; color: #ffd28a; } .blocked li { margin: 2px 0; }
+  .history { margin: 12px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+  .history li { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--edge); }
+  .res { font-weight: 800; letter-spacing: .5px; min-width: 64px; } .res.SAVE { color: #34d399; } .res.GOAL { color: #f43f5e; } .res.NO_RESULT { color: var(--faint); }
+  .gamebar { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; display: flex; gap: 10px; align-items: center;
+    padding: 5px 12px; border-radius: 999px; font-size: 12px; border: 1px solid #f5c24288; background: rgba(20,14,0,.55); backdrop-filter: blur(6px); }
+  .gamebar b { color: #ffe7a8; }
+  @media (max-width: 640px) { .attacks { grid-template-columns: 1fr; } }
   .howto { margin: 0; padding-left: 18px; line-height: 2; font-size: 14px; }
   .msg.wait { color: var(--muted); display: flex; align-items: center; gap: 8px; }
   .msg.warn { color: #ffd28a; } .bad { color: #fb7185; }
@@ -301,7 +328,7 @@
   </div>
   <div class="stats" id="stats"></div>
   <div class="meta">
-    <div class="row"><span class="chip demo" id="demo" hidden>DEMO DRILL</span><button class="chip tg" id="tgOpen" type="button">✈ Connect Telegram</button><span class="chip live" id="mode">—</span></div>
+    <div class="row"><span class="chip demo" id="demo" hidden>DEMO DRILL</span><button class="chip play" id="gameOpen" type="button" hidden>⚽ Try to score on Virgil</button><button class="chip tg" id="tgOpen" type="button">✈ Connect Telegram</button><span class="chip live" id="mode">—</span></div>
     <div class="row"><span class="chip" id="wallet">wallet —</span><span class="chip" id="updated">connecting…</span></div>
   </div>
 </header>
@@ -347,6 +374,7 @@
     <div class="pitch-wrap">
       <svg id="pitch" viewBox="0 0 1000 600" role="img" aria-label="Live pitch view of Virgil defending the loan"></svg>
       <div class="flash" id="flash"></div>
+      <div class="gamebar" id="gameBar" hidden></div>
       <div class="commentary"><div class="comm" id="comm">Kick-off: waiting for Virgil…</div><div class="comm" id="clock" style="text-align:right">—</div></div>
       <div class="review" id="review" hidden>
         <div class="monitor" role="dialog" aria-label="VAR Review">
@@ -401,6 +429,22 @@
 </main>
 </div>
 <div id="tip" role="tooltip"></div>
+
+<!-- "Try to score on Virgil": the player is the market; the running Virgil defends (BUILD-SPEC §19.1). -->
+<div class="modal" id="gameModal" hidden>
+  <div class="glass game" role="dialog" aria-label="Try to score on Virgil">
+    <button class="close" id="gameClose" aria-label="Close">×</button>
+    <h3>⚽ Try to score on Virgil</h3>
+    <p class="faint" style="margin:0">You are the market. Pick an attack on the demo loan — Virgil defends live, with its normal rules. Testnet only; every drill is labelled DEMO.</p>
+    <div class="board"><div class="side"><div class="who">Virgil</div><div class="pts v" id="gV">0</div></div><div class="dash">–</div>
+      <div class="side"><div class="who">Market</div><div class="pts m" id="gM">0</div></div></div>
+    <div class="attacks" id="gAttacks"></div>
+    <ul class="blocked" id="gBlocked" hidden></ul>
+    <div class="round" id="gRound" hidden></div>
+    <div class="faint" id="gBudget" style="margin-top:10px"></div>
+    <ul class="history" id="gHistory"></ul>
+  </div>
+</div>
 
 <!-- Welcome / Connect: 1) connect the loan wallet (one signature) 2) Telegram via QR or button 3) done → dashboard -->
 <div class="modal" id="tgModal" hidden>
@@ -1109,6 +1153,54 @@ async function tgChip() {
   chip.textContent = names.length ? `✈ ${names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(", ")}` : "✈ Connect Telegram";
   chip.dataset.tip = names.length ? esc(`Telegram linked: ${names.join(", ")} · click to link another account`) : "";
 }
+
+// ── Game ──────────────────────────────────────────────────────────────
+const PHASES = [["setup", "Set-up"], ["attack", "Attack"], ["defending", "Virgil defends"], ["reset", "Reset"]];
+let gameState = null;
+async function gameRefresh() {
+  const g = await (await fetch("/api/game")).json().catch(() => null);
+  gameState = g;
+  $("gameOpen").hidden = !g?.enabled;
+  if (!g?.enabled) return;
+  const cur = g.current;
+  $("gameOpen").classList.toggle("on", Boolean(cur));
+  $("gameOpen").textContent = cur ? `⚽ Playing: ${cur.name}` : `⚽ Try to score on Virgil · ${g.virgil}–${g.market}`;
+  const bar = $("gameBar");
+  bar.hidden = !cur;
+  if (cur) bar.innerHTML = `<b>⚽ ${esc(cur.name)}</b> · ${esc(PHASES.find((p) => p[0] === cur.phase)?.[1] ?? cur.phase)} · Virgil ${g.virgil} – ${g.market} Market`;
+  if ($("gameModal").hidden) return;
+  $("gV").textContent = g.virgil; $("gM").textContent = g.market;
+  const t = Math.floor(Date.now() / 1000), blocked = g.blocked ?? [];
+  $("gAttacks").innerHTML = g.attacks.map((a) => {
+    const lock = a.lockedUntil ? `Locked ${Math.ceil((a.lockedUntil - t) / 60)} min (you rejected)` : "";
+    const off = cur || blocked.length || lock;
+    return `<div class="atk"><h4>${esc(a.name)} <span>Scenario ${esc(a.scenario)}</span></h4>
+      <p><b>You:</b> ${esc(a.how)}.</p><p><b>Expect:</b> ${esc(a.expect)}.</p>
+      <button class="btn" data-atk="${esc(a.id)}" ${off ? "disabled" : ""}>${lock ? esc(lock) : "Shoot"}</button></div>`;
+  }).join("");
+  $("gAttacks").querySelectorAll("button[data-atk]").forEach((b) => { b.onclick = () => gamePlay(b.dataset.atk); });
+  $("gBlocked").hidden = !blocked.length || Boolean(cur);
+  $("gBlocked").innerHTML = blocked.map((w) => `<li>⚠ ${esc(w)}</li>`).join("");
+  $("gRound").hidden = !cur;
+  if (cur) {
+    const i = PHASES.findIndex((p) => p[0] === cur.phase);
+    $("gRound").innerHTML = `<div class="phase">${PHASES.map((p, k) => `<span class="${k < i ? "ok" : k === i ? "on" : ""}">${p[1]}</span>`).join("")}</div>
+      <h4>${esc(cur.name)}</h4><ol>${cur.log.map((l) => `<li>${esc(l.line)}</li>`).join("")}</ol>
+      ${cur.phase === "defending" && cur.attack === "fake" ? '<p class="faint" style="margin:8px 0 0">Virgil will ask for a VAR Review — answer it on the pitch or in Telegram.</p>' : ""}`;
+  }
+  $("gBudget").textContent = `Virgil's daily budget left: $${g.budgetLeftUsd.toFixed(2)} of $300 (Discipline Rules). Each round costs a few testnet transactions.`;
+  $("gHistory").innerHTML = g.rounds.map((r) => `<li><span class="res ${esc(r.result)}">${r.result === "NO_RESULT" ? "—" : esc(r.result)}</span>
+    <span>${esc(r.name)}</span><span class="muted" style="flex:1">${esc(r.note)}</span><span class="faint">${new Date(r.endedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></li>`).join("");
+}
+async function gamePlay(attack) {
+  const r = await post("/api/game/play", { attack }).catch((e) => ({ error: e.message }));
+  if (r.error) { $("gBlocked").hidden = false; $("gBlocked").innerHTML = `<li>⚠ ${esc(r.error)}</li>`; return; }
+  gameRefresh();
+}
+$("gameOpen").onclick = () => { $("gameModal").hidden = false; gameRefresh(); };
+$("gameClose").onclick = () => { $("gameModal").hidden = true; };
+$("gameModal").onclick = (e) => { if (e.target === $("gameModal")) $("gameModal").hidden = true; };
+gameRefresh(); setInterval(gameRefresh, 2000);
 
 refresh(); feed(); drillState(); tgChip();
 setInterval(tgChip, 4000);
