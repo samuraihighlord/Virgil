@@ -22,6 +22,7 @@ import { createDemoChain, readAgentStatus } from "../agent/src/demoChain.js";
 import { createGame, DEFAULT_GAME_PATH } from "../agent/src/game.js";
 import { computeCard, fetchMatchReports } from "../agent/src/card.js";
 import { highlightPng } from "../agent/src/highlight.js";
+import { cardPng } from "../agent/src/cardImage.js";
 import { newCode, challengeMessage, verifyLink, writePending, hasPending, toAddress, loadLinks, addressOfKey, signLinkWithKey, qrSvg, LINK_TTL_SEC, CODE, DEFAULT_TELEGRAM_DIR } from "../agent/src/telegramLink.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -197,6 +198,20 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/card") {
       return send(res, 200, { card: await playerCard() });
+    }
+    // Collectible player card image (PNG); ?download=1 saves it as a file.
+    if (req.method === "GET" && url.pathname === "/api/card.png") {
+      const card = await playerCard();
+      if (!card) return send(res, 404, { error: "no Match Report topic yet" });
+      const key = `card:${JSON.stringify([card.level, card.saves, card.cleanSheets, card.varCalls, card.redCards, card.accuracy, card.matches])}`;
+      if (!pngCache.has(key)) {
+        const wm = "data:image/png;base64," + fs.readFileSync(path.join(__dirname, "public/assets/virgil-wordmark.png")).toString("base64");
+        pngCache.set(key, await cardPng(card, wm));
+      }
+      const headers = { "Content-Type": "image/png", "Cache-Control": "no-store" };
+      if (url.searchParams.get("download")) headers["Content-Disposition"] = `attachment; filename="virgil-player-card-${new Date().toISOString().slice(0, 10)}.png"`;
+      res.writeHead(200, headers);
+      return res.end(pngCache.get(key));
     }
     // Highlight image for the i-th most recent real save (PNG, same image Telegram gets).
     if (req.method === "GET" && url.pathname === "/api/highlight.png") {
