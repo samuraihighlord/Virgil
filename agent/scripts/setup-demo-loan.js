@@ -11,12 +11,13 @@ import { loadConfig, loadKeys } from "../src/config.js";
 import { createReaders, readLoanFor } from "../src/readers/index.js";
 import { format18 } from "../src/units.js";
 import { benchRecommendedTinybars } from "../src/planner.js";
+import { CONSENT_ABI, ensureConsent } from "../src/consent.js";
+import { computeFingerprint } from "../src/fingerprint.js";
 
 const POOL_ABI = [
   "function deposit() payable",
   "function borrow(uint256 usdcAmount)",
-  "function setGuardian(address guardian)",
-  "function guardianOf(address) view returns (address)",
+  ...CONSENT_ABI,
   "function benchDeposit() payable",
   "function bench(address) view returns (uint256)",
 ];
@@ -56,10 +57,7 @@ if (loan.collateralTinybars < wantTinybars) {
 }
 
 // 2. Guardian = Virgil's agent
-if ((await pool.guardianOf(borrower.address)).toLowerCase() !== agentAddress.toLowerCase()) {
-  console.log(`Setting guardian → agent ${agentAddress}…`);
-  await (await pool.setGuardian(agentAddress)).wait();
-}
+await ensureConsent(pool, { borrower: borrower.address, agent: agentAddress, fingerprint: computeFingerprint().fingerprint, log: console.log });
 
 // 3. Borrow to the target score at the pool's current price
 loan = await readLoanFor(readers, borrower.address);

@@ -13,6 +13,11 @@ const score = (n) => ethers.parseUnits(String(n), 18);   // score → 18 decimal
 const PRICE_005 = 5_000_000n;                            // $0.05 in Chainlink 8 decimals
 const SWAP_FEE_BPS = 30;                                 // 0.30% mock swap fee
 const TOL = score("0.0001");                             // rounding tolerance for scores
+const FP = ethers.id("virgil-fingerprint-test");         // a decision-code fingerprint
+const FAR = 4_000_000_000n;                              // consent expiry far in the future
+// Consent v2: approve `guardian` for Drop Deep up to `cap` per call (default 1,000 HBAR, the demo value).
+const consent = (pool, borrower, guardian, cap = hbar(1000), expiry = FAR, fp = FP) =>
+  pool.connect(borrower).setGuardian(guardian.address, cap, expiry, fp);
 
 describe("LendingPool", function () {
   async function deploy() {
@@ -105,17 +110,17 @@ describe("LendingPool", function () {
 
     it("sells ~112.68 HBAR via the mock swap and lands at ≈ 1.6", async function () {
       const { pool, borrower, guardian } = await withLoan(usdc("12.8"));
-      await pool.connect(borrower).setGuardian(guardian.address);
-      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, SELL, usdc("5.6")))
+      await consent(pool, borrower, guardian);
+      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, SELL, usdc("5.6"), FP))
         .to.emit(pool, "Deleveraged");
       expect(await hf(pool, borrower)).to.be.closeTo(score("1.6"), TOL);
     });
 
     it("guardian never receives funds", async function () {
       const { pool, token, borrower, guardian } = await withLoan(usdc("12.8"));
-      await pool.connect(borrower).setGuardian(guardian.address);
+      await consent(pool, borrower, guardian);
       const before = await ethers.provider.getBalance(guardian.address);
-      const tx = await pool.connect(guardian).guardianDeleverage(borrower.address, SELL, 0);
+      const tx = await pool.connect(guardian).guardianDeleverage(borrower.address, SELL, 0, FP);
       const r = await tx.wait();
       const gas = r.gasUsed * r.gasPrice;
       expect(await ethers.provider.getBalance(guardian.address)).to.equal(before - gas);
@@ -124,43 +129,43 @@ describe("LendingPool", function () {
 
     it("refunds excess USDC to the user when proceeds exceed the debt", async function () {
       const { pool, token, borrower, guardian } = await withLoan(usdc(1));
-      await pool.connect(borrower).setGuardian(guardian.address);
+      await consent(pool, borrower, guardian);
       const before = await token.balanceOf(borrower.address); // 1 USDC borrowed
-      await pool.connect(guardian).guardianDeleverage(borrower.address, hbar(100), 0); // ~$4.98 of proceeds
+      await pool.connect(guardian).guardianDeleverage(borrower.address, hbar(100), 0, FP); // ~$4.98 of proceeds
       expect((await pool.getAccountData(borrower.address)).debtUsdc).to.equal(0n);
       expect(await token.balanceOf(borrower.address)).to.be.greaterThan(before);
     });
 
     it("only the approved guardian can call it; revoke works", async function () {
       const { pool, borrower, guardian, stranger } = await withLoan(usdc("12.8"));
-      await expect(pool.connect(stranger).guardianDeleverage(borrower.address, SELL, 0))
+      await expect(pool.connect(stranger).guardianDeleverage(borrower.address, SELL, 0, FP))
         .to.be.revertedWithCustomError(pool, "NotGuardian");
-      await pool.connect(borrower).setGuardian(guardian.address);
+      await consent(pool, borrower, guardian);
       await pool.connect(borrower).revokeGuardian();
-      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, SELL, 0))
+      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, SELL, 0, FP))
         .to.be.revertedWithCustomError(pool, "NotGuardian");
     });
 
     it("slippage guard: reverts if less than minUsdcRepaid would be repaid", async function () {
       const { pool, borrower, guardian } = await withLoan(usdc("12.8"));
-      await pool.connect(borrower).setGuardian(guardian.address);
-      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, SELL, usdc(6)))
+      await consent(pool, borrower, guardian);
+      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, SELL, usdc(6), FP))
         .to.be.revertedWithCustomError(pool, "Slippage");
     });
 
     it("blocked during a DEMO drill (no forced sale at a fake price)", async function () {
       const { pool, adapter, borrower, guardian } = await withLoan(usdc("12.8"));
-      await pool.connect(borrower).setGuardian(guardian.address);
+      await consent(pool, borrower, guardian);
       await adapter.setMode(Mode.WRONG_PRICE, -500);
-      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, SELL, 0))
+      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, SELL, 0, FP))
         .to.be.revertedWithCustomError(pool, "DemoModeActive");
     });
 
     it("blocked if it would make the score worse (deeply underwater loan)", async function () {
       const { pool, feed, borrower, guardian, now } = await withLoan(usdc("12.8"));
-      await pool.connect(borrower).setGuardian(guardian.address);
+      await consent(pool, borrower, guardian);
       await feed.setRound(2_500_000n, now); // $0.025 → score 0.625
-      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, hbar(10), 0))
+      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, hbar(10), 0, FP))
         .to.be.revertedWithCustomError(pool, "ScoreWouldDrop");
     });
   });
@@ -178,8 +183,8 @@ describe("LendingPool", function () {
       await adapter.setMode(Mode.WRONG_PRICE, -500);
       await pool.connect(borrower).borrow(usdc("13.94"));
       expect(await hf(pool, borrower)).to.be.closeTo(score("1.0904"), TOL);
-      await pool.connect(borrower).setGuardian(guardian.address);
-      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, hbar(10), 0))
+      await consent(pool, borrower, guardian);
+      await expect(pool.connect(guardian).guardianDeleverage(borrower.address, hbar(10), 0, FP))
         .to.be.revertedWithCustomError(pool, "DemoModeActive");
       await pool.connect(reserve).depositFor(borrower.address, { value: hbar(187) });
       expect(await hf(pool, borrower)).to.be.greaterThan(score("1.59"));
@@ -254,7 +259,7 @@ describe("The Bench (borrower's prepaid rescue buffer, SPEC §2)", function () {
     await token.mint(await pool.getAddress(), usdc(1000));
     await pool.connect(borrower).deposit({ value: hbar(400) });
     await pool.connect(borrower).borrow(usdc("12.8")); // score 1.25
-    await pool.connect(borrower).setGuardian(guardian.address);
+    await consent(pool, borrower, guardian);
     return { owner, borrower, guardian, stranger, adapter, pool };
   }
   const hf = async (pool, u) => (await pool.getAccountData(u.address)).healthFactor;
@@ -324,5 +329,76 @@ describe("The Bench (borrower's prepaid rescue buffer, SPEC §2)", function () {
     // …so at the ORIGINAL price the rule covers it; at a lower price use all 192 and Drop Deep the rest.
     await pool.connect(guardian).guardianBench(borrower.address, hbar(192));
     expect(await hf(pool, borrower)).to.be.greaterThan(score("1.47"));
+  });
+});
+
+// Consent v2 + pause (SPEC §18.3): the borrower's limits are enforced by the pool, not by Virgil.
+describe("Consent v2 — enforced in the pool", function () {
+  async function setup() {
+    const [captain, borrower, guardian, stranger] = await ethers.getSigners();
+    const now = BigInt((await ethers.provider.getBlock("latest")).timestamp);
+    const feed = await ethers.deployContract("MockAggregator", [8, PRICE_005, now]);
+    const adapter = await ethers.deployContract("OracleAdapter", [await feed.getAddress()]);
+    const token = await ethers.deployContract("MockUSDC");
+    const swap = await ethers.deployContract("MockSwap", [await token.getAddress(), await adapter.getAddress(), SWAP_FEE_BPS]);
+    const pool = await ethers.deployContract("LendingPool", [await token.getAddress(), await adapter.getAddress(), await swap.getAddress()]);
+    await token.mint(await pool.getAddress(), usdc(1000));
+    await token.mint(await swap.getAddress(), usdc(1000));
+    await pool.connect(borrower).deposit({ value: hbar(400) });
+    await pool.connect(borrower).borrow(usdc("12.8")); // score 1.25
+    await pool.connect(borrower).benchDeposit({ value: hbar(50) });
+    return { captain, borrower, guardian, stranger, pool, now };
+  }
+
+  it("records the consent and reports it in one read", async function () {
+    const { pool, borrower, guardian, now } = await setup();
+    await expect(consent(pool, borrower, guardian, hbar(150), now + 3600n))
+      .to.emit(pool, "ConsentSet").withArgs(borrower.address, guardian.address, hbar(150), now + 3600n, FP);
+    const st = await pool.guardianStatus(borrower.address);
+    expect([st.guardian, st.maxTinybarsPerCall, st.expiry, st.fingerprint, st.paused]).to.deep.equal([guardian.address, hbar(150), now + 3600n, FP, false]);
+    await expect(consent(pool, borrower, guardian, hbar(1), now)).to.be.revertedWithCustomError(pool, "BadExpiry");
+  });
+
+  it("Drop Deep is refused over the cap, after expiry, or with another fingerprint", async function () {
+    const { pool, borrower, guardian, now } = await setup();
+    await consent(pool, borrower, guardian, hbar(100), now + 3600n);
+    await expect(pool.connect(guardian).guardianDeleverage(borrower.address, hbar(101), 0, FP))
+      .to.be.revertedWithCustomError(pool, "ExceedsConsentCap");
+    await expect(pool.connect(guardian).guardianDeleverage(borrower.address, hbar(50), 0, ethers.id("new-brain")))
+      .to.be.revertedWithCustomError(pool, "FingerprintMismatch");
+    await pool.connect(guardian).guardianDeleverage(borrower.address, hbar(100), 0, FP); // within the cap: fine
+    await ethers.provider.send("evm_increaseTime", [3601]); await ethers.provider.send("evm_mine", []);
+    await expect(pool.connect(guardian).guardianDeleverage(borrower.address, hbar(10), 0, FP))
+      .to.be.revertedWithCustomError(pool, "ConsentExpired");
+    // The Bench needs no selling consent: it still works after the consent expired.
+    await pool.connect(guardian).guardianBench(borrower.address, hbar(50));
+  });
+
+  it("a zero cap means Bench only: no selling at all", async function () {
+    const { pool, borrower, guardian } = await setup();
+    await consent(pool, borrower, guardian, 0n);
+    await expect(pool.connect(guardian).guardianDeleverage(borrower.address, 1n, 0, FP)).to.be.revertedWithCustomError(pool, "ExceedsConsentCap");
+    await pool.connect(guardian).guardianBench(borrower.address, hbar(10));
+  });
+
+  it("only the Captain can pause; a paused guardian can do nothing", async function () {
+    const { pool, borrower, guardian, stranger, captain } = await setup();
+    await consent(pool, borrower, guardian);
+    await expect(pool.connect(stranger).pauseGuardian(guardian.address)).to.be.revertedWithCustomError(pool, "NotCaptain");
+    await expect(pool.connect(guardian).unpauseGuardian(guardian.address)).to.be.revertedWithCustomError(pool, "NotCaptain"); // can't unpause itself
+    await expect(pool.connect(captain).pauseGuardian(guardian.address)).to.emit(pool, "GuardianPaused").withArgs(guardian.address, true, captain.address);
+    expect((await pool.guardianStatus(borrower.address)).paused).to.equal(true);
+    await expect(pool.connect(guardian).guardianBench(borrower.address, hbar(1))).to.be.revertedWithCustomError(pool, "GuardianIsPaused");
+    await expect(pool.connect(guardian).guardianDeleverage(borrower.address, hbar(1), 0, FP)).to.be.revertedWithCustomError(pool, "GuardianIsPaused");
+    await pool.connect(captain).unpauseGuardian(guardian.address);
+    await pool.connect(guardian).guardianBench(borrower.address, hbar(1));
+  });
+
+  it("revoking clears the consent", async function () {
+    const { pool, borrower, guardian } = await setup();
+    await consent(pool, borrower, guardian);
+    await pool.connect(borrower).revokeGuardian();
+    const st = await pool.guardianStatus(borrower.address);
+    expect([st.guardian, st.maxTinybarsPerCall, st.expiry]).to.deep.equal([ethers.ZeroAddress, 0n, 0n]);
   });
 });

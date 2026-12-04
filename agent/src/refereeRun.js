@@ -17,13 +17,15 @@ export function refereeSummary(state, topicId) {
 /**
  * @param ctx { config, readers, state, execute, log, now }
  * @param report the wallet's check (prices + alerts)
+ * @returns verdicts made in this check (e.g. ["FALSE_ALARM"]) — Earned Power reads them (§18.5)
  */
 export async function refereeTick(ctx, report) {
   const { config, readers, state, execute, log } = ctx;
   const topicId = config.publicFeedTopicId;
-  if (!execute || !topicId) return;
+  const made = [];
+  if (!execute || !topicId) return made;
   try {
-    if (report.alerts?.includes("AGENT_LOW_FEES")) return; // rescue fees come first (§17)
+    if (report.alerts?.includes("AGENT_LOW_FEES")) return made; // rescue fees come first (§17)
     state.referee ??= { feed: initialFeed(), followUps: [], verdicts: [] };
     const ref = state.referee;
     let changed = false;
@@ -47,6 +49,7 @@ export async function refereeTick(ctx, report) {
         const verdict = verdictFor(f, rNow);
         state.outbox.push({ topicId, text: JSON.stringify(verdictMessage(f, verdict)), createdAt: now });
         ref.verdicts.push({ eventTime: f.eventTime, verdict, gapPct: f.gapPct, at: now });
+        made.push(verdict);
         log?.(`Referee verdict for ${f.eventTime}: ${verdict}`);
       }
       ref.followUps = ref.followUps.filter((f) => f.dueAt > now);
@@ -57,4 +60,5 @@ export async function refereeTick(ctx, report) {
   } catch (err) {
     log?.(`Referee feed skipped this check: ${err.message}`); // extension failure: rescues unaffected
   }
+  return made;
 }

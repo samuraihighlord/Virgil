@@ -18,7 +18,10 @@
     "telegram:sign": "node scripts/telegram-sign.js",
     "service": "node scripts/service.js",
     "demo": "node scripts/demo.js",
-    "mcp": "node scripts/mcp.js"
+    "mcp": "node scripts/mcp.js",
+    "consent": "node scripts/consent.js",
+    "fingerprint": "node scripts/fingerprint.js",
+    "level": "node scripts/level.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

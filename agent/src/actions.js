@@ -11,6 +11,7 @@ import { benchTinybars, benchRecommendedTinybars, dropDeepTinybars, tinybarsToUs
 import { checkRules, DECISION } from "./guardrails.js";
 import { walletState, recordAction, saveState } from "./state.js";
 import { confirmOnMirror } from "./mirror.js";
+import { effectiveRules } from "./earnedPower.js";
 import { openReview, resolveReview, supersedeByEmergency, approvalFor, takeDecision, REVIEW } from "./review.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +23,11 @@ const WEIBAR_PER_TINYBAR = 10n ** 10n; // JSON-RPC value (18 dec) vs EVM msg.val
 
 export const POOL_WRITE_ABI = [
   "function guardianBench(address user, uint256 tinybars)",
-  "function guardianDeleverage(address user, uint256 tinybarsToSell, uint256 minUsdcRepaid)",
+  "function guardianDeleverage(address user, uint256 tinybarsToSell, uint256 minUsdcRepaid, bytes32 fingerprint)",
+];
+/** Consent v2 (SPEC §18.3): the borrower's on-chain limits for this guardian, in one read. */
+export const POOL_CONSENT_ABI = [
+  "function guardianStatus(address user) view returns (address guardian, uint256 maxTinybarsPerCall, uint64 expiry, bytes32 fingerprint, bool paused)",
 ];
 export const SWAP_ABI = [
   "function quote(uint256 hbarTinybars) view returns (uint256)",
@@ -35,6 +40,7 @@ export function createActors(readers, keys, config) {
   return {
     agent,
     poolAsAgent: new ethers.Contract(config.poolAddress, POOL_WRITE_ABI, agent),
+    poolConsent: new ethers.Contract(config.poolAddress, POOL_CONSENT_ABI, readers.testnet),
     swap: new ethers.Contract(config.swapAddress, SWAP_ABI, readers.testnet),
   };
 }
@@ -56,13 +62,27 @@ async function sendAndConfirm(sendFn, mirrorUrl, timeoutMs) {
 }
 
 /**
+ * Consent v2 for Drop Deep (SPEC §18.3), PURE. The pool enforces the same rules; checking here
+ * first means Virgil says WHY in plain words instead of sending a transaction that reverts.
+ * @returns { ok, reason?, capTinybars }
+ */
+export function consentForDropDeep(consent, { fingerprint, now }) {
+  if (!consent) return { ok: false, reason: "CONSENT_UNREADABLE" };
+  if (Number(consent.expiry) <= now) return { ok: false, reason: Number(consent.expiry) === 0 ? "NO_SELLING_CONSENT" : "CONSENT_EXPIRED" };
+  if (consent.maxTinybarsPerCall === 0n) return { ok: false, reason: "CONSENT_BENCH_ONLY" };
+  if (String(consent.fingerprint).toLowerCase() !== String(fingerprint).toLowerCase()) return { ok: false, reason: "FINGERPRINT_CHANGED_RECONSENT" };
+  return { ok: true, capTinybars: consent.maxTinybarsPerCall };
+}
+
+/**
  * One Clearance attempt for `user`.
- * @param ctx { config, readers, actors, state, statePath, execute }  execute=false → dry run (plans only)
+ * @param ctx { config, readers, actors, state, statePath, execute, fingerprint, level }  execute=false → dry run (plans only)
+ *        level = Earned Power level (SPEC §18.5): the caps are config.rules × the level.
  * @returns report object for logging / Match Report
  */
 export async function clearanceTick(ctx, user) {
   const { config, readers, actors, state, execute } = ctx;
-  const rules = config.rules;
+  const rules = effectiveRules(config.rules, ctx.level);
   const report = { user, time: nowSec(), dryRun: !execute, alerts: [], action: null };
   const wallet = walletState(state, user);
   const persist = () => { if (execute) saveState(state, ctx.statePath); };
@@ -102,6 +122,28 @@ export async function clearanceTick(ctx, user) {
 
   if (verdict.allowed === ALLOWED.NONE) {
     report.decision = { decision: DECISION.BLOCKED, reason: `STATE_${verdict.state}_ALLOWS_NONE` };
+    return report;
+  }
+
+  // 1c. Who may act (SPEC §18.3): Virgil must be this borrower's guardian and not paused by the Captain.
+  let consent = null;
+  try {
+    const g = await actors.poolConsent.guardianStatus(user);
+    consent = { guardian: g.guardian, maxTinybarsPerCall: g.maxTinybarsPerCall, expiry: g.expiry, fingerprint: g.fingerprint, paused: g.paused };
+  } catch (e) {
+    report.alerts.push(`CONSENT_UNREADABLE: ${e.shortMessage ?? e.message}`);
+    report.decision = { decision: DECISION.BLOCKED, reason: "CONSENT_UNREADABLE" };
+    return report; // fail closed (SPEC §16)
+  }
+  report.consent = consent;
+  if (consent.guardian.toLowerCase() !== actors.agent.address.toLowerCase()) {
+    report.alerts.push("NOT_GUARDIAN_FOR_THIS_LOAN");
+    report.decision = { decision: DECISION.BLOCKED, reason: "NOT_GUARDIAN" };
+    return report;
+  }
+  if (consent.paused) {
+    report.alerts.push("GUARDIAN_PAUSED_BY_CAPTAIN");
+    report.decision = { decision: DECISION.BLOCKED, reason: "GUARDIAN_PAUSED" };
     return report;
   }
 
@@ -173,10 +215,20 @@ export async function clearanceTick(ctx, user) {
     report.alerts.push("NO_FURTHER_OPTION_IN_SUSPICIOUS");
     return report;
   }
+  // Consent v2: selling needs the borrower's unexpired consent for THIS fingerprint, within its cap.
+  const c = consentForDropDeep(consent, { fingerprint: ctx.fingerprint, now: nowSec() });
+  if (!c.ok) {
+    report.alerts.push(c.reason, "DROP_DEEP_NOT_ALLOWED_BY_CONSENT");
+    return report;
+  }
   let feeBps;
   try { feeBps = await actors.swap.feeBps(); } catch (e) { report.alerts.push(`SWAP_UNREADABLE: ${e.message}`); return report; }
   const sellNeed = dropDeepTinybars(loan, poolPrice, feeBps, config.rescue);
-  const sell = decide(sellNeed);
+  let sell = decide(sellNeed);
+  if (sell.tinybars > c.capTinybars) { // consent cap: sell the cap now, repeat after the cooldown (§18.3)
+    sell = { ...sell, tinybars: c.capTinybars, amountUsd: tinybarsToUsd(c.capTinybars, priceForCaps), capped: true };
+    report.alerts.push("DROP_DEEP_CAPPED_BY_CONSENT");
+  }
   report.plan.dropDeepTinybars = sellNeed;
   report.decision = sell;
   if (sell.decision !== DECISION.EXECUTE) return needsReviewOrBlocked(report, sell, "DROP_DEEP");
@@ -188,7 +240,7 @@ export async function clearanceTick(ctx, user) {
 
   if (!execute) { report.action = { kind: "DROP_DEEP", tinybars: sell.tinybars, usd: sell.amountUsd, sent: false }; return report; }
   const r = await sendAndConfirm(
-    () => actors.poolAsAgent.guardianDeleverage(user, sell.tinybars, q.minUsdcRepaid),
+    () => actors.poolAsAgent.guardianDeleverage(user, sell.tinybars, q.minUsdcRepaid, ctx.fingerprint),
     config.mirrorUrl, config.spec.mirrorConfirmTimeoutMs,
   );
   if (r.ok) { useApproval(sell); return finish(ctx, report, wallet, { kind: "DROP_DEEP", tinybars: sell.tinybars, usd: sell.amountUsd, ...r }, user); }

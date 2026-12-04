@@ -8,6 +8,7 @@ import { ethers } from "ethers";
 import { loadConfig, loadKeys } from "../src/config.js";
 import { createReaders } from "../src/readers/index.js";
 import { createActors, clearanceTick } from "../src/actions.js";
+import { computeFingerprint } from "../src/fingerprint.js";
 import { loadState, walletState } from "../src/state.js";
 import { format18 } from "../src/units.js";
 import { createHcsClient } from "../src/hcs.js";
@@ -25,7 +26,7 @@ const actors = createActors(readers, keys, config);
 const user = addrArg ? ethers.getAddress(addrArg) : new ethers.Wallet(keys.borrower).address;
 const state = loadState();
 
-const r = await clearanceTick({ config, readers, actors, state, execute }, user);
+const r = await clearanceTick({ config, readers, actors, state, execute, fingerprint: computeFingerprint().fingerprint, level: state.power?.level }, user);
 
 const hbar = (t) => (t === undefined || t === null ? "—" : `${format18(t * 10n ** 10n, 4)} HBAR`);
 const usd = (u) => (u === undefined || u === null ? "—" : `$${format18(u, 4)}`);

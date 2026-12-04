@@ -29,6 +29,9 @@ import { computeCard, fetchMatchReports, cardText } from "../src/card.js";
 import { highlightPng } from "../src/highlight.js";
 import { DEFAULT_GAME_PATH } from "../src/game.js";
 import fs from "node:fs";
+import { computeFingerprint } from "../src/fingerprint.js";
+import { powerOf, powerTick } from "../src/powerRun.js";
+import { levelName, effectiveRules } from "../src/earnedPower.js";
 
 const flag = (name) => process.argv.includes(`--${name}`);
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -53,6 +56,10 @@ const actors = createActors(readers, keys, config);
 const wallets = (opt("wallets") ?? new ethers.Wallet(keys.borrower).address)
   .split(",").map((a) => ethers.getAddress(a.trim()));
 const state = loadState();
+// Brain fingerprint (SPEC §18.4): declared to the pool with every Drop Deep; the borrower consented to it.
+const { fingerprint } = computeFingerprint();
+const owner = new ethers.Wallet(keys.operator).address; // the owner: the only one who can raise Earned Power
+const powerInfo = () => { const p = powerOf(state); return { level: p.level, name: levelName(p.level), since: p.since }; };
 const hcs = execute ? createHcsClient(keys) : null;
 const reasoner = createReasoner(); // null without ANTHROPIC_API_KEY → template reasons
 const ids = new Map();
@@ -70,7 +77,7 @@ async function playerCardText() {
   if (Date.now() - cardCache.at < 60_000 && cardCache.text) return cardCache.text;
   const msgs = await fetchMatchReports(config.mirrorUrl, config.hcsTopicId);
   const g = readGame();
-  const c = computeCard(msgs, { rounds: [...(g?.rounds ?? []), ...(g?.current ? [g.current] : [])],
+  const c = computeCard(msgs, { rounds: [...(g?.rounds ?? []), ...(g?.current ? [g.current] : [])], level: powerInfo().name,
     accuracy: config.publicFeedTopicId ? refereeSummary(state, config.publicFeedTopicId).accuracy : null });
   cardCache = { at: Date.now(), text: cardText(c) };
   return cardCache.text;
@@ -91,7 +98,7 @@ for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { if (!stopping) 
 
 // ── One check of one wallet: Clearance + Match Report ──
 async function tick(user) {
-  const r = await clearanceTick({ config, readers, actors, state, execute }, user);
+  const r = await clearanceTick({ config, readers, actors, state, execute, fingerprint, level: powerOf(state).level }, user);
   const v = r.verdict;
   const score = v?.score === undefined || v?.score === null ? "n/a"
     : v.score === ethers.MaxUint256 ? "no debt" : format18(v.score, 4);
@@ -105,7 +112,9 @@ async function tick(user) {
     for (const s of out.sent) log(`Match Report #${s.sequenceNumber} posted to ${s.topicId}`);
     if (out.failed) log(`Match Report send failed (${out.error}); ${out.pending} queued`);
     // Extensions run AFTER the loan check (SPEC §17): referee feed + track record, read/publish only.
-    await refereeTick({ config, readers, state, execute, log }, r);
+    const verdicts = await refereeTick({ config, readers, state, execute, log }, r);
+    const power = powerTick({ state, owner, agent: actors.agent.address, execute, log }, r, verdicts);
+    if (notifier) for (const e of power.events) await notifier.broadcast(`🎖 ${e.text}`);
     if (state.outbox?.length) {
       const f = await flushOutbox({ state, hcs, execute });
       for (const s of f.sent) log(`Posted #${s.sequenceNumber} to ${s.topicId}`);
@@ -117,7 +126,8 @@ async function tick(user) {
   try {
     writeStatus({ updatedAt: Math.floor(Date.now() / 1000), mode: execute ? "LIVE" : "DRY_RUN", intervals,
       topicId: config.hcsTopicId, wallets: latest, walletIds: Object.fromEntries(ids),
-      referee: config.publicFeedTopicId ? refereeSummary(state, config.publicFeedTopicId) : null });
+      referee: config.publicFeedTopicId ? refereeSummary(state, config.publicFeedTopicId) : null,
+      power: powerInfo(), fingerprint });
   } catch (err) { log(`status write failed: ${err.message}`); } // dashboard only; never fatal
   if (notifier) await notifier.notify(r); // after the action; never throws
   return r;
@@ -139,6 +149,8 @@ if (telegram) {
   telegram.poll(() => stopping); // listens for link codes, buttons and commands; never throws
 } else log("Telegram: off (set TELEGRAM_BOT_TOKEN)");
 log(`Referee feed: ${config.publicFeedTopicId ? `on · topic ${config.publicFeedTopicId}` : "off (create one: npm run topic:create -- --name referee)"}`);
+{ const p = powerInfo(); const er = effectiveRules(config.rules, p.level);
+  log(`Fingerprint: ${fingerprint.slice(0, 10)}… · Earned Power: ${p.name} ($${format18(er.maxPerActionUsd, 0)} / action, $${format18(er.maxPerDayUsd, 0)} / day)`); }
 log(`Reasons: ${reasoner ? "LLM (claude-haiku-5-5), template fallback" : "template (no ANTHROPIC_API_KEY)"}`);
 log(`Intervals: calm ${intervals.calm}s · watch ${intervals.watch}s · pressure ${intervals.pressure}s · ` +
   `frozen ${intervals.frozen}s · wake-up ${intervals.wakeOn ? `≥ ${intervals.wakePct}% every 30s` : "off"} · loan glance every 10s`);

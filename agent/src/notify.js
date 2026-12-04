@@ -30,6 +30,16 @@ const ALERT_TEXT = {
   DROP_DEEP_FAILED: "Drop Deep (selling collateral to repay) failed.",
   CLEARANCE_FAILED_ALERT_USER: "⚠️ Every rescue option failed. Your loan needs your attention NOW.",
   RESCUE_NOT_CONFIRMED: "A rescue was sent but the health score did not recover as expected. Check your loan.",
+  // Consent v2 (SPEC §18.3)
+  GUARDIAN_PAUSED_BY_CAPTAIN: "⏸ Virgil is paused by the Captain: it will take no action until unpaused. Watch your loan yourself.",
+  NOT_GUARDIAN_FOR_THIS_LOAN: "Virgil isn't the guardian of this loan, so it can't act. Grant it on the dashboard or with `npm run consent -- grant`.",
+  CONSENT_UNREADABLE: "Virgil couldn't read your consent from the pool, so it took no action this check.",
+  CONSENT_EXPIRED: "Your consent for Virgil to sell collateral (Drop Deep) has expired. The Bench still works; renew with `npm run consent -- grant`.",
+  NO_SELLING_CONSENT: "You haven't allowed Virgil to sell collateral (Drop Deep). Only the Bench can be used.",
+  CONSENT_BENCH_ONLY: "Your consent is Bench only (Drop Deep cap 0), so Virgil can't sell collateral.",
+  FINGERPRINT_CHANGED_RECONSENT: "Virgil's decision code changed (new fingerprint). Drop Deep is off until you approve the new version; the Bench still works.",
+  DROP_DEEP_NOT_ALLOWED_BY_CONSENT: "Drop Deep was skipped: your on-chain consent doesn't allow it right now.",
+  DROP_DEEP_CAPPED_BY_CONSENT: "Drop Deep was limited by your consent cap; Virgil continues after the cooldown.",
   MIRROR: "A rescue transaction could not be confirmed yet; Virgil will keep checking.",
 };
 

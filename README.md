@@ -26,17 +26,21 @@ tamper-proof log on Hedera Consensus Service (HCS) — the **Match Report**.
 | **Fully autonomous real-market rescue** (2026-12-04): HBAR fell, the loan crossed 1.30, and Virgil — running unattended as a background service — moved 120.6 HBAR from the Bench → 1.60 | [tx 0x2303c09b…](https://hashscan.io/testnet/transaction/0x2303c09b89d240cf66d6a4b478f9d498480cb897afeb68cb33126f29efa291a1) · Match Report #22 |
 | **Scenario D — Drop Deep live**: Bench empty, loan at 1.25 → Virgil sold 112.7 HBAR via the mock swap (≈ 0.3% slippage, limit 1%) and repaid 5.20 mUSDC → 1.60 | [tx 0xb2f0630c…](https://hashscan.io/testnet/transaction/0xb2f0630c006008c5d7d408b069d87744a4c57df2d6f101ba99297b8d63848c8f) · Match Report #24 |
 | **Game rounds** ("Try to score on Virgil"): Press high → Bench [0x62528cc7…](https://hashscan.io/testnet/transaction/0x62528cc73f5d8f1f943707d746d311ee7774477242aca5b79284dd57882192d8); All-out attack → Emergency Bench [0xd986506e…](https://hashscan.io/testnet/transaction/0xd986506e6a9cf5631509de71a9a20d19618a7bb35e60ab9db18377ccf57ffd0b); custom (1.20, Bench 50) → partial Bench to 1.35, no selling [0x5436ce02…](https://hashscan.io/testnet/transaction/0x5436ce0205dbcbf57323fd8c8d98f5631c25c53e7476e88c8df50510c8f0808c) | Match Reports #26–#37 |
+| **Consent v2 live** (new pool): scenario A → Bench 1.25 → 1.60 [0x5f7a9919…](https://hashscan.io/testnet/transaction/0x5f7a9919c04c729fa3444daf5160c01541abb22b4a9e201479a3e1ff093388c8); scenario D → Drop Deep with the fingerprint declared on-chain [0xa5bceb52…](https://hashscan.io/testnet/transaction/0xa5bceb5291cfff83ef9ae8b5adbf55ce5067262fc703b8795a25c3b5b6b1a6a7); **Captain pause**: loan at 1.25, Virgil refused to act while paused, then rescued ~10 s after [unpause 0x60eb3303…](https://hashscan.io/testnet/transaction/0x60eb33037f87ae0a73ba391ab1749526a6d31c7a3269e9e19ed3d818aa4391bb) → [0x3bfb5105…](https://hashscan.io/testnet/transaction/0x3bfb5105094c8927f32a4a50c527f80a55b43587ea51295ac774281d34368b8c) | Agent log; pool events `ConsentSet`, `GuardianPaused` |
 | **Public referee feed** (oracle fault alerts + verdicts; silent while Chainlink is healthy, drills never published) | HCS topic [`0.0.11734308`](https://hashscan.io/testnet/topic/0.0.11734308) |
 | First (manual) rescue, 1.25 → 1.60 | [tx 0xbb27906c…](https://hashscan.io/testnet/transaction/0xbb27906cce6ee86c0c4b591079aaaa65df17484c9a8c0234ae0432b332579352) |
 
 | Contract (testnet) | Address |
 |--------------------|---------|
-| LendingPool (with the Bench) | `0x2FECa0F91b41325550Be5EBFaCa7B06956F6C203` |
+| LendingPool (Bench + consent v2 + pause) | `0x6fA66D52dA4a00189Ae01e93eEBA66E7DCAaeF78` |
 | OracleAdapter (Chainlink + DEMO faults) | `0x836145c0b8587818dBDc9389a6681490C1B886f1` |
-| MockSwap (labelled) | `0xc72F4Dd7218715b8a6965D833B499cdc2490ADE9` |
-| MockUSDC (worthless) | `0x18D25251040015045B995c33F9EfDd85dCF71c62` |
+| MockSwap (labelled) | `0xb126E4B94CFc6bF556B6f74c477FE06F888Fa9aA` |
+| MockUSDC (worthless) | `0x12f74CDa738651D4a0f4227E4EdE6EB5e2D7a228` |
 
-Scenarios A–F ran on the previous pool (`0xA016…e703`), before the Bench moved from Virgil's reserve into the pool.
+Earlier evidence ran on earlier pools: scenarios A–F on `0xA016…e703` (before the Bench moved from
+Virgil's reserve into the pool), the autonomous rescue, scenario D and the game rounds on
+`0x2FEC…C203` (before consent v2). The rescue logic is the same; the new pool only adds the
+borrower's limits.
 
 ---
 
@@ -156,6 +160,24 @@ the call accuracy once n ≥ 5. Drills and Virgil's own data problems are never 
 sheets, VAR calls, Red Cards, call accuracy), real-market events only. Opens with a card reveal
 and downloads as a PNG; each rescue gets a shareable highlight image.
 
+**Consent v2 + Captain pause** (SPEC §18.3) — enforced by the pool, not by Virgil. The borrower
+signs `setGuardian(agent, maxTinybarsPerCall, expiry, fingerprint)`: Drop Deep is refused on-chain
+above the cap, after the expiry, or if Virgil declares a different decision-code fingerprint. The
+Bench needs no extra consent (it can only move the borrower's own Bench into their own loan). The
+Captain (owner) can pause Virgil for every loan; a paused Virgil can do nothing, and it can't
+unpause itself. `npm run consent -- show | grant [--max 1000 --days 30] | revoke | pause | unpause`.
+
+**Brain fingerprint** (SPEC §18.4) — `npm run fingerprint`: keccak256 of the four files that decide
+(`judge`, `planner`, `guardrails`, `actions`) plus every number in `config.js`. Anyone can recompute
+it from the repo and compare it with the borrower's consent on-chain. The LLM's prompt is not in it
+(the LLM never decides). New code → new fingerprint → Drop Deep off until the borrower re-approves.
+
+**Earned Power** (SPEC §18.5) — Virgil's caps follow its record: Veteran $200 / $600, **Starter
+$100 / $300** (default), Rookie $50 / $150 per action / day. It drops one level **automatically**
+after a failed or unconfirmed rescue or a `FALSE_ALARM` referee verdict; going up needs the owner's
+signature (`npm run level -- set STARTER`), which Virgil verifies — its own key can't raise its
+limits. The VAR Review threshold stays $50. Every demo action is $5–$10, under Rookie limits.
+
 **Ask the referee (MCP)** — Virgil as a tool for *other* AI agents. `npm run mcp` starts a
 read-only [Model Context Protocol](https://modelcontextprotocol.io) server (stdio) with four tools:
 `price_check` (is Chainlink's HBAR/USD price trustworthy right now?), `loan_status(wallet)`,
@@ -182,7 +204,7 @@ cp .env.example .env        # fill in accounts, keys, RPC URLs and oracle addres
 **1. Contracts** (Hardhat 2)
 ```bash
 cd contracts && npm install
-npm test                    # 43 tests: pool, adapter, mock swap, demo scenarios
+npm test                    # 48 tests: pool, adapter, mock swap, consent v2, demo scenarios
 npm run deploy:adapter      # → ORACLE_ADAPTER_ADDRESS in .env
 npm run deploy:pool         # → LENDING_POOL_ADDRESS, MOCK_USDC_ADDRESS, MOCK_SWAP_ADDRESS
 ```
@@ -190,7 +212,7 @@ npm run deploy:pool         # → LENDING_POOL_ADDRESS, MOCK_USDC_ADDRESS, MOCK_
 **2. Agent**
 ```bash
 cd ../agent && npm install
-npm test                    # 170 tests: readers, judge, planner, rules, review, report, loop, Telegram, referee, game, card
+npm test                    # 177 tests: readers, judge, planner, rules, review, report, loop, Telegram, referee, game, card
 npm run topic:create        # → HCS_TOPIC_ID in .env
 npm run topic:create -- --name referee   # → PUBLIC_FEED_TOPIC_ID in .env (optional)
 npm run prices              # live: Chainlink, SaucerSwap, Supra and the gaps
@@ -209,7 +231,7 @@ Or keep both running in the background (macOS): `cd agent && npm run service -- 
 **4. Optional**
 - Telegram: put `TELEGRAM_BOT_TOKEN` (from @BotFather) in `.env`, `npm run telegram:setup`, then
   link a chat from the dashboard (✈ Connect Telegram).
-- Demo loan: `npm run demo -- status | reset | score 1.25 | bench 0`.
+- Demo loan: `npm run demo -- status | reset | score 1.25 | bench 0` (reset also grants consent v2).
 
 ## Demo scenarios (SPEC §12)
 
@@ -262,7 +284,11 @@ Or keep both running in the background (macOS): `cd agent && npm run service -- 
   liquidation. Adding collateral from the Bench would be safe there (it sells nothing); whether to
   allow it is an open spec decision.
 - The wake-up alarm (scenario E) is tested in code; its live run is waiting for a market move.
-- Planned (SPEC §18): consent v2 in the pool, brain fingerprint + Earned Power, ENS identity, agent registry.
+- The fingerprint is what Virgil *declares*: the pool can pause an old consent cleanly, but it can't
+  prove what code a stolen agent key runs. The real protections stay the cap, expiry, revoke, pause
+  and the pool's own guards (no drill, no zero price, score can't drop).
+- In the demo the owner (Captain), operator and borrower are one account.
+- Planned (SPEC §18): ENS identity, agent registry, offline backtest.
 - The MCP server runs over stdio (local); a hosted HTTP endpoint and x402 paid calls are not built.
 
 ---

@@ -21,6 +21,7 @@ reason, the transaction, and `demoMode` (true when a drill was on).
 | [Emergency tx `0xd986506e…`](https://hashscan.io/testnet/transaction/0xd986506e6a9cf5631509de71a9a20d19618a7bb35e60ab9db18377ccf57ffd0b) | A **fake** −5% price and health 1.09: Virgil added collateral without asking (Emergency) but **sold nothing** at the suspect price |
 | Match Reports #5–#7 (scenario B) | Fake price → Virgil refused to sell and **asked the human** first |
 | Match Reports #8–#11 (scenario C) | Zero / stale price → **Red Card**: no action at all, recovered after 3 good checks |
+| [Captain pause → unpause `0x60eb3303…`](https://hashscan.io/testnet/transaction/0x60eb33037f87ae0a73ba391ab1749526a6d31c7a3269e9e19ed3d818aa4391bb) then [rescue `0x3bfb5105…`](https://hashscan.io/testnet/transaction/0x3bfb5105094c8927f32a4a50c527f80a55b43587ea51295ac774281d34368b8c) | **Consent v2**: the loan sat at 1.25 while Virgil was paused and it did nothing; ~10 s after unpause it rescued. The pool, not Virgil, enforces the borrower's cap, expiry and the fingerprint they approved |
 | [Referee feed topic `0.0.11734308`](https://hashscan.io/testnet/topic/0.0.11734308) | Public oracle-fault alerts anyone can follow. **Empty = Chainlink has been healthy**; drills are never published here |
 | [OracleAdapter on HashScan](https://hashscan.io/testnet/contract/0x836145c0b8587818dBDc9389a6681490C1B886f1) — `ModeChanged` events | Every drill is public and labelled; only the owner can switch them |
 
@@ -34,16 +35,18 @@ who decided; `"reasonBy": "llm" | "template"` says who wrote the sentence (the A
 
 ```bash
 git clone https://github.com/samuraihighlord/Virgil.git && cd Virgil
-cd agent && npm install && npm test          # 170 tests, offline
-cd ../contracts && npm install && npm test   # 43 tests, local Hardhat chain
+cd agent && npm install && npm test          # 177 tests, offline
+cd ../contracts && npm install && npm test   # 48 tests, local Hardhat chain
+cd ../agent && npm run fingerprint           # Virgil's brain fingerprint, from the code
 ```
 
 Worth reading while they run:
 - `agent/src/judge.js` — the four states and their priority (the whole decision in ~150 lines)
 - `agent/src/guardrails.js` — the Discipline Rules ($100 / action, $300 / day, review above $50)
 - `contracts/contracts/LendingPool.sol` — `guardianBench` and `guardianDeleverage`: the guardian
-  can never receive the borrower's funds, can't sell during a drill or at price 0, and a rescue
-  can't lower the score
+  can never receive the borrower's funds, can't sell during a drill or at price 0, can't go past the
+  borrower's consent (cap, expiry, fingerprint) or act while paused, and a rescue can't lower the score
+- `agent/src/earnedPower.js` — limits that drop automatically after a mistake and only the owner can raise
 - `specs/SPEC.md` — every number with its reason
 
 ---

@@ -7,12 +7,14 @@ import { readLoanFor } from "./readers/index.js";
 import { setDrill, getDrill } from "./drills.js";
 import { planReset, planToScore, hbarNeeded, BASELINE } from "./demo.js";
 import { DEFAULT_STATUS_PATH } from "./status.js";
+import { CONSENT_ABI, ensureConsent } from "./consent.js";
+import { computeFingerprint } from "./fingerprint.js";
 
 const POOL_ABI = [
   "function deposit() payable", "function withdraw(uint256 tinybars)",
   "function borrow(uint256 usdcAmount)", "function repay(uint256 usdcAmount)",
   "function benchDeposit() payable", "function benchWithdraw(uint256 tinybars)",
-  "function setGuardian(address guardian)", "function guardianOf(address) view returns (address)",
+  ...CONSENT_ABI,
   "function usdc() view returns (address)",
 ];
 const ERC20_ABI = ["function balanceOf(address) view returns (uint256)",
@@ -67,10 +69,8 @@ export function createDemoChain({ config, keys, readers, log = console.log }) {
   }
 
   async function ensureGuardian() {
-    if ((await pool.guardianOf(borrower.address)).toLowerCase() !== agentAddress.toLowerCase()) {
-      log(`  setGuardian → Virgil's agent ${agentAddress}…`);
-      await (await pool.setGuardian(agentAddress)).wait();
-    }
+    // Consent v2 (SPEC §18.3): guardian + Drop Deep cap + expiry + Virgil's current fingerprint.
+    await ensureConsent(pool, { borrower: borrower.address, agent: agentAddress, fingerprint: computeFingerprint().fingerprint, log });
   }
 
   async function drill(mode, param = 0) {

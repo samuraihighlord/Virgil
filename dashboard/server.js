@@ -147,7 +147,8 @@ async function playerCard() {
   if (Date.now() - cardCache.at < 30_000 && cardCache.card) return cardCache.card;
   const g = (() => { try { return JSON.parse(fs.readFileSync(DEFAULT_GAME_PATH, "utf8")); } catch { return null; } })();
   const card = computeCard(await fetchMatchReports(config.mirrorUrl, config.hcsTopicId), {
-    rounds: [...(g?.rounds ?? []), ...(g?.current ? [g.current] : [])], accuracy: readStatus()?.referee?.accuracy ?? null });
+    rounds: [...(g?.rounds ?? []), ...(g?.current ? [g.current] : [])], accuracy: readStatus()?.referee?.accuracy ?? null,
+    level: readStatus()?.power?.name ?? "Starter" });
   cardCache = { at: Date.now(), card };
   return card;
 }

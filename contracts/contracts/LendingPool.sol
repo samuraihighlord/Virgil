@@ -51,12 +51,27 @@ contract LendingPool is ReentrancyGuard {
     ///         can move it into their collateral (SPEC §2, §7).
     mapping(address => uint256) public bench;
 
+    /// @notice Consent v2 (SPEC §18.3): what the borrower allows their guardian to SELL (Drop Deep).
+    ///         Signed by the borrower's own transaction. The Bench needs no extra consent.
+    struct Consent {
+        uint256 maxTinybarsPerCall; // Drop Deep size cap per call (0 = no selling at all)
+        uint64 expiry;              // unix seconds; Drop Deep refused from then on
+        bytes32 fingerprint;        // the guardian's decision-code fingerprint the borrower approved
+    }
+    mapping(address => Consent) public consentOf;     // borrower → consent
+    /// @notice A paused guardian can do nothing for anyone (a deliberate human stop, SPEC §18.3).
+    mapping(address => bool) public guardianPaused;   // guardian → paused
+    /// @notice The Captain: pauses/unpauses guardians. The deployer (owner-controlled for now, §18.2).
+    address public immutable captain;
+
     // ── Events (Virgil and the dashboard read these) ──────────────────────
     event Deposited(address indexed user, address indexed from, uint256 tinybars);
     event Withdrawn(address indexed user, uint256 tinybars);
     event Borrowed(address indexed user, uint256 usdcAmount);
     event Repaid(address indexed user, address indexed from, uint256 usdcAmount);
     event GuardianSet(address indexed user, address indexed guardian);
+    event ConsentSet(address indexed user, address indexed guardian, uint256 maxTinybarsPerCall, uint64 expiry, bytes32 fingerprint);
+    event GuardianPaused(address indexed guardian, bool paused, address indexed by);
     event BenchDeposited(address indexed user, uint256 tinybars);
     event BenchWithdrawn(address indexed user, uint256 tinybars);
     event BenchUsed(address indexed user, address indexed guardian, uint256 tinybars);
@@ -76,12 +91,19 @@ contract LendingPool is ReentrancyGuard {
     error ScoreWouldDrop(uint256 before, uint256 afterScore);
     error NotLiquidatable(uint256 score);
     error TransferFailed();
+    error NotCaptain();
+    error GuardianIsPaused();
+    error ConsentExpired(uint64 expiry);
+    error ExceedsConsentCap(uint256 tinybars, uint256 cap);
+    error FingerprintMismatch(bytes32 declared, bytes32 consented);
+    error BadExpiry();
 
     constructor(address usdc_, address oracle_, address swap_) {
         if (usdc_ == address(0) || oracle_ == address(0) || swap_ == address(0)) revert ZeroAddress();
         usdc = IERC20(usdc_);
         oracle = IOracleAdapter(oracle_);
         swap = IMockSwap(swap_);
+        captain = msg.sender;
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -139,17 +161,45 @@ contract LendingPool is ReentrancyGuard {
         emit Withdrawn(msg.sender, tinybars);
     }
 
-    /// @notice Approve a guardian (Virgil's agent address) for Drop Deep. One per borrower.
-    function setGuardian(address guardian) external {
+    /// @notice Consent v2 (SPEC §18.3): approve a guardian (Virgil's agent) with limits on selling.
+    ///         Bench rescues need only this approval; Drop Deep also needs an unexpired consent,
+    ///         a size within `maxTinybarsPerCall`, and the guardian's matching `fingerprint`.
+    function setGuardian(address guardian, uint256 maxTinybarsPerCall, uint64 expiry, bytes32 fingerprint) external {
         if (guardian == address(0)) revert ZeroAddress();
+        if (expiry <= block.timestamp) revert BadExpiry();
         guardianOf[msg.sender] = guardian;
+        consentOf[msg.sender] = Consent(maxTinybarsPerCall, expiry, fingerprint);
         emit GuardianSet(msg.sender, guardian);
+        emit ConsentSet(msg.sender, guardian, maxTinybarsPerCall, expiry, fingerprint);
     }
 
-    /// @notice Remove your guardian.
+    /// @notice Remove your guardian and its consent.
     function revokeGuardian() external {
         guardianOf[msg.sender] = address(0);
+        delete consentOf[msg.sender];
         emit GuardianSet(msg.sender, address(0));
+    }
+
+    /// @notice Captain only: stop / restart a guardian for everyone (SPEC §18.3). Can only make it do LESS.
+    function pauseGuardian(address guardian) external {
+        if (msg.sender != captain) revert NotCaptain();
+        guardianPaused[guardian] = true;
+        emit GuardianPaused(guardian, true, msg.sender);
+    }
+
+    function unpauseGuardian(address guardian) external {
+        if (msg.sender != captain) revert NotCaptain();
+        guardianPaused[guardian] = false;
+        emit GuardianPaused(guardian, false, msg.sender);
+    }
+
+    /// @notice Everything Virgil needs to know about its permission for `user`, in one read.
+    function guardianStatus(address user) external view
+        returns (address guardian, uint256 maxTinybarsPerCall, uint64 expiry, bytes32 fingerprint, bool paused)
+    {
+        guardian = guardianOf[user];
+        Consent memory c = consentOf[user];
+        return (guardian, c.maxTinybarsPerCall, c.expiry, c.fingerprint, guardian != address(0) && guardianPaused[guardian]);
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -178,6 +228,7 @@ contract LendingPool is ReentrancyGuard {
     ///         exploited by a bad price, and it can only raise the score.
     function guardianBench(address user, uint256 tinybars) external nonReentrant {
         if (msg.sender != guardianOf[user] || msg.sender == address(0)) revert NotGuardian();
+        if (guardianPaused[msg.sender]) revert GuardianIsPaused();
         if (tinybars == 0) revert ZeroAmount();
         if (tinybars > bench[user]) revert InsufficientBench();
         bench[user] -= tinybars;
@@ -190,16 +241,23 @@ contract LendingPool is ReentrancyGuard {
     // ═════════════════════════════════════════════════════════════════════
 
     /// @notice Sell some of `user`'s HBAR via the mock swap and repay their debt, in ONE
-    ///         transaction. The HBAR and USDC never reach the guardian.
+    ///         transaction. The HBAR and USDC never reach the guardian. Needs consent v2.
+    /// @param fingerprint the guardian's declared decision-code fingerprint (must match the consent)
     /// @param tinybarsToSell  collateral to sell
     /// @param minUsdcRepaid   slippage guard: revert if less debt would be repaid
     /// @dev Extra on-chain guards (belt and braces; Virgil also refuses these):
     ///      no forced sale during a DEMO drill or at price 0, and the score must not drop.
-    function guardianDeleverage(address user, uint256 tinybarsToSell, uint256 minUsdcRepaid)
+    function guardianDeleverage(address user, uint256 tinybarsToSell, uint256 minUsdcRepaid, bytes32 fingerprint)
         external
         nonReentrant
     {
         if (msg.sender != guardianOf[user] || msg.sender == address(0)) revert NotGuardian();
+        // Consent v2 (SPEC §18.3): the borrower's limits on selling, enforced here, not by Virgil.
+        if (guardianPaused[msg.sender]) revert GuardianIsPaused();
+        Consent memory c = consentOf[user];
+        if (block.timestamp >= c.expiry) revert ConsentExpired(c.expiry);
+        if (tinybarsToSell > c.maxTinybarsPerCall) revert ExceedsConsentCap(tinybarsToSell, c.maxTinybarsPerCall);
+        if (fingerprint != c.fingerprint) revert FingerprintMismatch(fingerprint, c.fingerprint);
         if (tinybarsToSell == 0) revert ZeroAmount();
         if (tinybarsToSell > collateral[user]) revert InsufficientCollateral();
         if (oracle.isDemoMode()) revert DemoModeActive();
