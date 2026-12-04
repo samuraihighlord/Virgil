@@ -286,6 +286,22 @@
     padding: 5px 12px; border-radius: 999px; font-size: 12px; border: 1px solid #f5c24288; background: rgba(20,14,0,.55); backdrop-filter: blur(6px); }
   .gamebar b { color: #ffe7a8; }
   @media (max-width: 640px) { .attacks { grid-template-columns: 1fr; } }
+  .chip.card { cursor: pointer; font: inherit; font-size: 12px; color: #d9ccff; border-color: #a78bfa55; background: #a78bfa14; }
+  .chip.card:hover { background: #a78bfa2a; }
+  .pcard { width: min(760px, 95vw) !important; padding: 24px 26px 18px; max-height: 92vh; overflow: auto; }
+  .pc-top { display: flex; gap: 20px; align-items: stretch; }
+  .pc-face { flex: none; width: 200px; border-radius: 18px; padding: 14px; text-align: center;
+    background: linear-gradient(160deg, #22c3e633, #0b1a2e 70%); border: 1px solid #22c3e688; box-shadow: 0 0 40px -12px #22c3e6; }
+  .pc-face .lvl { font: 800 13px/1 system-ui; letter-spacing: 2px; text-transform: uppercase; color: #8fe9ff; }
+  .pc-face img { width: 150px; margin: 6px auto 0; display: block; filter: drop-shadow(0 0 14px #22c3e688); }
+  .pc-face .nm { font: 800 20px/1.1 system-ui; letter-spacing: 3px; margin-top: 4px; } .pc-face .pos { font-size: 12px; color: var(--muted); }
+  .pc-stats { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; align-content: start; }
+  .pc-stat { border: 1px solid var(--edge); border-radius: 14px; padding: 10px 12px; background: rgba(255,255,255,.04); }
+  .pc-stat .v { font: 800 30px/1 ui-rounded, system-ui; } .pc-stat .k { font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
+  .pc-stat.wide { grid-column: span 2; } .pc-stat.wide .v { font-size: 16px; font-weight: 650; }
+  .pc-hl { margin-top: 16px; } .pc-hl img { width: 100%; border-radius: 14px; border: 1px solid var(--edge); display: block; }
+  .pc-hl .nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; }
+  @media (max-width: 640px) { .pc-top { flex-direction: column; } .pc-face { width: auto; } }
   .referee { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .referee a { color: #8fe9ff; text-decoration: none; } .referee b { color: var(--text); }
   .feedstate { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .5px; border: 1px solid; }
@@ -333,7 +349,7 @@
   </div>
   <div class="stats" id="stats"></div>
   <div class="meta">
-    <div class="row"><span class="chip demo" id="demo" hidden>DEMO DRILL</span><button class="chip play" id="gameOpen" type="button" hidden>⚽ Try to score on Virgil</button><button class="chip tg" id="tgOpen" type="button">✈ Connect Telegram</button><span class="chip live" id="mode">—</span></div>
+    <div class="row"><span class="chip demo" id="demo" hidden>DEMO DRILL</span><button class="chip card" id="cardOpen" type="button">🃏 Player card</button><button class="chip play" id="gameOpen" type="button" hidden>⚽ Try to score on Virgil</button><button class="chip tg" id="tgOpen" type="button">✈ Connect Telegram</button><span class="chip live" id="mode">—</span></div>
     <div class="row"><span class="chip" id="wallet">wallet —</span><span class="chip" id="updated">connecting…</span></div>
   </div>
 </header>
@@ -435,6 +451,16 @@
 </main>
 </div>
 <div id="tip" role="tooltip"></div>
+
+<!-- Player card (BUILD-SPEC §19.2): real-market stats only + highlight images. -->
+<div class="modal" id="cardModal" hidden>
+  <div class="glass pcard" role="dialog" aria-label="Virgil's player card">
+    <button class="close" id="cardClose" aria-label="Close">×</button>
+    <h3>🃏 Player card</h3>
+    <p class="faint" style="margin:0 0 14px">From Virgil's public Match Reports. Real-market events only — drills and game rounds don't count.</p>
+    <div id="cardBody" class="muted">Loading from Hedera…</div>
+  </div>
+</div>
 
 <!-- "Try to score on Virgil": the player is the market; the running Virgil defends (BUILD-SPEC §19.1). -->
 <div class="modal" id="gameModal" hidden>
@@ -1165,6 +1191,38 @@ async function tgChip() {
   chip.textContent = names.length ? `✈ ${names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(", ")}` : "✈ Connect Telegram";
   chip.dataset.tip = names.length ? esc(`Telegram linked: ${names.join(", ")} · click to link another account`) : "";
 }
+
+// ── Player card ──────────────────────────────────────────────────────
+let cardHl = 0, cardData = null;
+async function openCard() {
+  $("cardModal").hidden = false;
+  const r = await (await fetch("/api/card")).json().catch(() => ({}));
+  cardData = r.card; cardHl = 0; renderCard();
+}
+function renderCard() {
+  const c = cardData;
+  if (!c) { $("cardBody").textContent = "Player card unavailable (no Match Report topic yet)."; return; }
+  const stat = (v, k, tip, wide = "") => `<div class="pc-stat ${wide}" data-tip="${esc(tip)}"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`;
+  const hs = c.highlights ?? [], h = hs[cardHl];
+  $("cardBody").innerHTML = `<div class="pc-top">
+      <div class="pc-face"><div class="lvl">${esc(c.level)}</div><img src="/assets/virgil-wordmark.png" alt=""><div class="nm">VIRGIL</div><div class="pos">${esc(c.position)} · since ${c.since ? new Date(c.since).toLocaleDateString() : "—"}</div></div>
+      <div class="pc-stats">
+        ${stat(c.saves + (c.pendingSaves ? `<span class="faint" style="font-size:13px"> +${c.pendingSaves}</span>` : ""), "Saves", "Rescues confirmed by the next report at ≥ 1.55")}
+        ${stat(c.cleanSheets, "Clean sheets", "Whole days with no watched loan below 1.0")}
+        ${stat(c.varCalls, "VAR calls", "Times Virgil asked you first because prices disagreed")}
+        ${stat(c.redCards, "Red Cards", "Times Virgil refused to act on a broken price")}
+        ${stat(esc(c.accuracy), "Referee call accuracy", "Oracle fault calls checked 10 min later (public topic)", "wide")}
+      </div></div>
+    <div class="pc-hl">${h ? `<div class="nav"><b>Highlight ${cardHl + 1} of ${hs.length}</b><span>
+        <button class="btn" id="hlPrev" ${cardHl ? "" : "disabled"}>‹</button> <button class="btn" id="hlNext" ${cardHl < hs.length - 1 ? "" : "disabled"}>›</button></span></div>
+      <img src="/api/highlight.png?i=${cardHl}" alt="Match highlight: health ${esc(h.before)} to ${esc(h.after)}">
+      ${h.tx ? `<div class="faint" style="margin-top:6px"><a href="https://hashscan.io/testnet/transaction/${esc(h.tx)}" target="_blank" rel="noopener" style="color:#8fe9ff">View the rescue on HashScan ↗</a></div>` : ""}`
+      : '<p class="faint">No real-market saves yet — highlights appear after Virgil\'s first confirmed rescue.</p>'}</div>`;
+  if ($("hlPrev")) { $("hlPrev").onclick = () => { cardHl--; renderCard(); }; $("hlNext").onclick = () => { cardHl++; renderCard(); }; }
+}
+$("cardOpen").onclick = openCard;
+$("cardClose").onclick = () => { $("cardModal").hidden = true; };
+$("cardModal").onclick = (e) => { if (e.target === $("cardModal")) $("cardModal").hidden = true; };
 
 // ── Game ──────────────────────────────────────────────────────────────
 const PHASES = [["setup", "Set-up"], ["attack", "Attack"], ["defending", "Virgil defends"], ["reset", "Reset"]];

@@ -28,6 +28,7 @@ const HELP = [
   "",
   "• To link a loan: open the Virgil dashboard → Connect Telegram, sign with your wallet, then tap the link it gives you.",
   "• /status — your loan's state and health",
+  "• /card — Virgil's player card (saves, VAR calls, accuracy)",
   "• /unlink — stop alerts for this chat",
   "",
   "When I need your approval (VAR Review) I'll send Approve / Reject buttons.",
@@ -64,6 +65,21 @@ export function createTelegram(opts) {
       return { ok: true, result: j.result };
     } catch (err) {
       return { ok: false, error: err.name === "TimeoutError" ? "timeout" : err.message }; // never includes the token
+    }
+  }
+
+  /** Photo (PNG bytes) with a caption; multipart upload. Never throws. */
+  async function sendPhoto(chatId, png, caption) {
+    try {
+      const form = new FormData();
+      form.append("chat_id", String(chatId));
+      form.append("caption", caption.slice(0, 1024));
+      form.append("photo", new Blob([png], { type: "image/png" }), "highlight.png");
+      const res = await fetchFn(`${API}/bot${token}/sendPhoto`, { method: "POST", body: form, signal: AbortSignal.timeout(15_000) });
+      const j = await res.json().catch(() => ({}));
+      return res.ok && j.ok ? { ok: true, result: j.result } : { ok: false, error: j.description ?? `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, error: err.name === "TimeoutError" ? "timeout" : err.message };
     }
   }
 
@@ -168,6 +184,10 @@ export function createTelegram(opts) {
     // Not linked → stay silent (only a /start <code> attempt above gets an answer).
     if (!walletsOf(chatId).length) return null;
     if (/^\/status/.test(text)) return send(chatId, statusText(chatId));
+    if (/^\/card/.test(text)) {
+      const card = await (opts.cardText?.() ?? Promise.resolve(null)).catch(() => null);
+      return send(chatId, card ?? "The player card isn't available right now — try again in a minute.");
+    }
     if (/^\/unlink/.test(text)) {
       links = links.filter((l) => l.chatId !== chatId); saveLinks(dir, links);
       log(`Telegram: chat ${chatId} unlinked`);
@@ -199,5 +219,5 @@ export function createTelegram(opts) {
   /** The bot's @username (for logs), or null. */
   const botName = async () => { const r = await api("getMe", {}); return r.ok ? r.result.username : null; };
 
-  return { api, send, sendReview, closeReview, chatsFor, allChats, handleUpdate, poll, statusText, botName, links: () => links };
+  return { api, send, sendPhoto, sendReview, closeReview, chatsFor, allChats, handleUpdate, poll, statusText, botName, links: () => links };
 }

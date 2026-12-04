@@ -45,6 +45,7 @@ export function alertText(alert) {
   return (ALERT_TEXT[key] ?? alert) + (ALERT_TEXT[key] ? detail : "");
 }
 
+const n18 = (x) => (x === undefined || x === null ? null : Number(BigInt(x)) / 1e18);
 const scoreText = (s) => (s === undefined || s === null ? "n/a" : BigInt(s) === MAX_SCORE ? "no debt" : format18(BigInt(s), 2));
 const hbar = (tinybars) => (Number(BigInt(tinybars ?? 0n)) / 1e8).toFixed(2);
 const usd = (v18) => format18(BigInt(v18 ?? 0n), 2);
@@ -77,7 +78,12 @@ export function messagesFor(report, memory, { dryRun = false } = {}) {
     const what = a.kind === "BENCH" ? `added ${hbar(a.tinybars)} HBAR ($${usd(a.usd)}) from your Bench as collateral`
       : `sold ${hbar(a.tinybars)} HBAR ($${usd(a.usd)}) to repay debt (Drop Deep)`;
     const ok = a.mirror?.confirmed ? "confirmed" : "not yet confirmed";
-    out.push({ text: `${head}\n🛡️ Virgil ${what}.\nHealth ${scoreText(v?.score)} → ${scoreText(a.scoreAfter)} · ${ok}\n${txUrl(a.txHash)}` });
+    // A confirmed rescue (re-read ≥ 1.55) also gets a highlight image (BUILD-SPEC §19.2).
+    const highlight = a.rescueConfirmed ? { state: v?.state, kind: a.kind, before: n18(v?.score), after: n18(a.scoreAfter),
+      hbar: Number(a.tinybars) / 1e8, usd: n18(a.usd), time: new Date(report.time * 1000).toISOString(), tx: a.txHash,
+      approval: report.approvalUsed ? "APPROVED" : report.decision?.reason === "EMERGENCY_OVERRIDE" ? "AUTO_EMERGENCY" : "AUTO",
+      label: v?.demoMode ? "DEMO" : null } : null;
+    out.push({ text: `${head}\n🛡️ Virgil ${what}.\nHealth ${scoreText(v?.score)} → ${scoreText(a.scoreAfter)} · ${ok}\n${txUrl(a.txHash)}`, highlight });
   }
 
   // 3. VAR Review opened / decided.
@@ -118,7 +124,7 @@ export function messagesFor(report, memory, { dryRun = false } = {}) {
  * @param telegram the bot from telegram.js (or null → no messages)
  * @returns notifier { notify(report), broadcast(text) } or null
  */
-export function createNotifier(telegram, { log = () => {}, dryRun = false } = {}) {
+export function createNotifier(telegram, { log = () => {}, dryRun = false, isGame = () => false, renderPng = null } = {}) {
   if (!telegram) return null;
   const memory = new Map();
   const failed = (r) => { if (!r.ok) log(`Telegram send failed (${r.error})`); return r; };
@@ -131,7 +137,15 @@ export function createNotifier(telegram, { log = () => {}, dryRun = false } = {}
         const label = { APPROVED: "✅ Approved", REJECTED: "❌ Rejected", TIMEOUT: "⏱️ Timed out — no action" }[m.event] ?? m.event;
         await telegram.closeReview(m.closesReview, `${label}.`);
       }
-      for (const chatId of telegram.chatsFor(report.user)) results.push(failed(await telegram.send(chatId, m.text)));
+      let png = null;
+      if (m.highlight && renderPng && telegram.sendPhoto) {
+        try { png = await renderPng({ ...m.highlight, label: isGame() ? "GAME" : m.highlight.label }); }
+        catch (err) { log(`Highlight image failed (${err.message}); sending text`); }
+      }
+      for (const chatId of telegram.chatsFor(report.user)) {
+        const r = png ? await telegram.sendPhoto(chatId, png, m.text) : null;
+        results.push(failed(r?.ok ? r : await telegram.send(chatId, m.text))); // photo failed → plain text
+      }
     }
     return results;
   }

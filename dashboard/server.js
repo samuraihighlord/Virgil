@@ -19,7 +19,9 @@ import { setDrill, getDrill, MODES } from "../agent/src/drills.js";
 import { createReaders } from "../agent/src/readers/index.js";
 import { DEFAULT_STATE_PATH } from "../agent/src/state.js";
 import { createDemoChain, readAgentStatus } from "../agent/src/demoChain.js";
-import { createGame } from "../agent/src/game.js";
+import { createGame, DEFAULT_GAME_PATH } from "../agent/src/game.js";
+import { computeCard, fetchMatchReports } from "../agent/src/card.js";
+import { highlightPng } from "../agent/src/highlight.js";
 import { newCode, challengeMessage, verifyLink, writePending, hasPending, toAddress, loadLinks, addressOfKey, signLinkWithKey, qrSvg, LINK_TTL_SEC, CODE, DEFAULT_TELEGRAM_DIR } from "../agent/src/telegramLink.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -124,6 +126,19 @@ const game = DRILLS && DEMO_KEY ? (() => {
   return createGame({ demo, readStatus: () => readAgentStatus(DEMO_WALLET), readWalletState, checks });
 })() : null;
 let gameInfo = { at: 0, data: null };
+
+// Player card (BUILD-SPEC §19.2) from the public Match Reports; real-market events only. Cached 30 s.
+let cardCache = { at: 0, card: null };
+async function playerCard() {
+  if (!config.hcsTopicId) return null;
+  if (Date.now() - cardCache.at < 30_000 && cardCache.card) return cardCache.card;
+  const g = (() => { try { return JSON.parse(fs.readFileSync(DEFAULT_GAME_PATH, "utf8")); } catch { return null; } })();
+  const card = computeCard(await fetchMatchReports(config.mirrorUrl, config.hcsTopicId), {
+    rounds: [...(g?.rounds ?? []), ...(g?.current ? [g.current] : [])], accuracy: readStatus()?.referee?.accuracy ?? null });
+  cardCache = { at: Date.now(), card };
+  return card;
+}
+const pngCache = new Map(); // highlight key → PNG bytes
 const tgLink = (bot, code) => (bot ? `https://t.me/${bot}?start=${code}` : null);
 
 // ── routes ─────────────────────────────────────────────────────────────
@@ -179,6 +194,21 @@ const server = http.createServer(async (req, res) => {
       if (!game) return send(res, 200, { enabled: false, why: "Start the dashboard with --drills (demo borrower key in .env) to play." });
       if (Date.now() - gameInfo.at > 3_000 || gameInfo.data?.current) gameInfo = { at: Date.now(), data: await game.info() }; // balances cached 3 s
       return send(res, 200, { enabled: true, ...gameInfo.data });
+    }
+    if (req.method === "GET" && url.pathname === "/api/card") {
+      return send(res, 200, { card: await playerCard() });
+    }
+    // Highlight image for the i-th most recent real save (PNG, same image Telegram gets).
+    if (req.method === "GET" && url.pathname === "/api/highlight.png") {
+      const h = (await playerCard())?.highlights?.[Number(url.searchParams.get("i") ?? 0)];
+      if (!h) return send(res, 404, { error: "no highlight yet" });
+      const key = `${h.time}:${h.tx}`;
+      if (!pngCache.has(key)) {
+        const kind = h.kind === "DROP_DEEP_DELEVERAGE" ? "DROP_DEEP" : "BENCH";
+        pngCache.set(key, await highlightPng({ ...h, kind, hbar: null, usd: h.amountUsd }));
+      }
+      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "max-age=300" });
+      return res.end(pngCache.get(key));
     }
     if (req.method === "GET" && url.pathname === "/api/drill") {
       return send(res, 200, await getDrill(config.testnetRpcUrl, config.adapterAddress));

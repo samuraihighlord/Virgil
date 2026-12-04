@@ -25,6 +25,10 @@ import { createNotifier } from "../src/notify.js";
 import { createTelegram } from "../src/telegram.js";
 import { acquireLock } from "../src/lock.js";
 import { refereeTick, refereeSummary } from "../src/refereeRun.js";
+import { computeCard, fetchMatchReports, cardText } from "../src/card.js";
+import { highlightPng } from "../src/highlight.js";
+import { DEFAULT_GAME_PATH } from "../src/game.js";
+import fs from "node:fs";
 
 const flag = (name) => process.argv.includes(`--${name}`);
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -57,11 +61,26 @@ const latest = {}; // last report per wallet, for the dashboard (agent/data/stat
 const stamp = () => new Date().toISOString().slice(11, 19);
 const log = (line) => console.log(`[${stamp()}] ${line}`);
 // Telegram (optional): alerts + VAR Review buttons, only to chats linked from the dashboard.
+// Game log (dashboard): rounds are excluded from the player card; rescues inside one are labelled GAME.
+const readGame = () => { try { return JSON.parse(fs.readFileSync(DEFAULT_GAME_PATH, "utf8")); } catch { return null; } };
+// Player card (/card): from the public Match Reports, cached 60 s; real-market events only.
+let cardCache = { at: 0, text: null };
+async function playerCardText() {
+  if (!config.hcsTopicId) return null;
+  if (Date.now() - cardCache.at < 60_000 && cardCache.text) return cardCache.text;
+  const msgs = await fetchMatchReports(config.mirrorUrl, config.hcsTopicId);
+  const g = readGame();
+  const c = computeCard(msgs, { rounds: [...(g?.rounds ?? []), ...(g?.current ? [g.current] : [])],
+    accuracy: config.publicFeedTopicId ? refereeSummary(state, config.publicFeedTopicId).accuracy : null });
+  cardCache = { at: Date.now(), text: cardText(c) };
+  return cardCache.text;
+}
 const telegram = process.env.TELEGRAM_BOT_TOKEN?.trim() ? createTelegram({
   token: process.env.TELEGRAM_BOT_TOKEN.trim(), watched: wallets, state, latest: () => latest,
-  decisionsDir: DEFAULT_DECISIONS_DIR, log,
+  decisionsDir: DEFAULT_DECISIONS_DIR, log, cardText: playerCardText,
 }) : null;
-const notifier = createNotifier(telegram, { log, dryRun: !execute }); // null without a token → no messages
+const notifier = createNotifier(telegram, { log, dryRun: !execute, // null without a token → no messages
+  isGame: () => Boolean(readGame()?.current), renderPng: highlightPng });
 
 // ── Never let an unexpected error kill the loop (SPEC §16) ──
 process.on("unhandledRejection", (err) => log(`unhandled rejection: ${err?.message ?? err} — continuing`));
