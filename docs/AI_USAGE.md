@@ -23,3 +23,9 @@ are listed in the table below.
 | 2026-12-03 | `agent/src/judge.js`, `agent/test/judge.test.js` | On the author's instructions, wrote the judge (state classifier) and its tests for demo scenarios A–F, boundaries and the FROZEN exit rule. |
 | 2026-12-03 | `agent/src/hcs.js`, `agent/src/matchReport.js`, `agent/src/reporter.js`, `agent/scripts/create-topic.js` | On the author's instructions, wrote the HCS Match Report: topic creation, message builder (< 1024 bytes), durable outbox, and tests. |
 | 2026-12-03 | `agent/src/review.js`, `agent/src/status.js`, `agent/src/drills.js`, `dashboard/` | On the author's instructions, wrote the dashboard and VAR Review flow (local server, page, approvals, demo drills) and tests. |
+| 2026-12-04 | `dashboard/` | On the author's design (sketch, wordmark, reference images), rebuilt the dashboard: live pitch, state card, animated head, liquid-glass styling. |
+| 2026-12-04 | `agent/src/telegram*.js`, `agent/src/notify.js` | On the author's request, wrote the Telegram bot: alerts, VAR Review Approve/Reject buttons, wallet-signed linking with QR; "a Reject sticks" rule after a live test. |
+| 2026-12-04 | `agent/scripts/service.js`, `agent/src/lock.js`, `agent/src/demo*.js` | Background service with crash restart, single-instance lock, demo baseline/reset tool; ran scenario D live. |
+| 2026-12-04 | `agent/src/game.js`, `agent/src/customAttack.js` | "Try to score on Virgil" game incl. custom attacks; live rounds found a wrong prediction (partial Bench) and a Red Card gap, both reported to the author. |
+| 2026-12-04 | `agent/src/referee*.js`, `agent/src/card*.js`, `agent/src/highlight.js` | Public referee feed + track record (SPEC §17), player card, highlight images, card reveal and download. |
+| 2026-12-04 | `README.md`, `JUDGES.md` | Updated the README and wrote the judges' guide. |

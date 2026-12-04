@@ -23,6 +23,10 @@ tamper-proof log on Hedera Consensus Service (HCS) — the **Match Report**.
 | **Scenario C — Red Card**: zero price, then a 3-hour-stale price; Virgil froze itself, took no action, and recovered only after 3 valid checks | Match Reports #8–#11 |
 | **Scenario F — Emergency override**: drill −5% then borrow to 1.09; Virgil noticed within ~10 s and added 381 HBAR without asking (`AUTO_EMERGENCY`), still never selling at the suspect price | [tx 0x8a7af2be…](https://hashscan.io/testnet/transaction/0x8a7af2be385d71074de26448a54916fe03810a0ac5f2a5b7be97b9b888cd3fd9) · Match Reports #12–#13 |
 | **Bench rescue (current design)**: loan fell to 1.25; the loan glance noticed within ~10 s and Virgil moved exactly 112 HBAR from the borrower's own prepaid **Bench** into collateral → 1.60, automatically (prices agreed within 0.1%) | [tx 0x7cf0bef2…](https://hashscan.io/testnet/transaction/0x7cf0bef27baef7f5aa455a1be559b7838961004238de1517306235cb92d96448) · Match Report #14 |
+| **Fully autonomous real-market rescue** (2026-12-04): HBAR fell, the loan crossed 1.30, and Virgil — running unattended as a background service — moved 120.6 HBAR from the Bench → 1.60 | [tx 0x2303c09b…](https://hashscan.io/testnet/transaction/0x2303c09b89d240cf66d6a4b478f9d498480cb897afeb68cb33126f29efa291a1) · Match Report #22 |
+| **Scenario D — Drop Deep live**: Bench empty, loan at 1.25 → Virgil sold 112.7 HBAR via the mock swap (≈ 0.3% slippage, limit 1%) and repaid 5.20 mUSDC → 1.60 | [tx 0xb2f0630c…](https://hashscan.io/testnet/transaction/0xb2f0630c006008c5d7d408b069d87744a4c57df2d6f101ba99297b8d63848c8f) · Match Report #24 |
+| **Game rounds** ("Try to score on Virgil"): Press high → Bench [0x62528cc7…](https://hashscan.io/testnet/transaction/0x62528cc73f5d8f1f943707d746d311ee7774477242aca5b79284dd57882192d8); All-out attack → Emergency Bench [0xd986506e…](https://hashscan.io/testnet/transaction/0xd986506e6a9cf5631509de71a9a20d19618a7bb35e60ab9db18377ccf57ffd0b); custom (1.20, Bench 50) → partial Bench to 1.35, no selling [0x5436ce02…](https://hashscan.io/testnet/transaction/0x5436ce0205dbcbf57323fd8c8d98f5631c25c53e7476e88c8df50510c8f0808c) | Match Reports #26–#37 |
+| **Public referee feed** (oracle fault alerts + verdicts; silent while Chainlink is healthy, drills never published) | HCS topic [`0.0.11734308`](https://hashscan.io/testnet/topic/0.0.11734308) |
 | First (manual) rescue, 1.25 → 1.60 | [tx 0xbb27906c…](https://hashscan.io/testnet/transaction/0xbb27906cce6ee86c0c4b591079aaaa65df17484c9a8c0234ae0432b332579352) |
 
 | Contract (testnet) | Address |
@@ -46,6 +50,7 @@ flowchart LR
     SW[MockSwap] --- LP
     SU[Supra HBAR/USD]
     HCS[(HCS Match Report<br/>0.0.11713321)]
+    REF[(HCS referee feed<br/>0.0.11734308)]
   end
   subgraph Mainnet["Hedera mainnet (read-only)"]
     SS[SaucerSwap V2<br/>HBAR/USDC pool]
@@ -53,6 +58,8 @@ flowchart LR
   subgraph Agent["Virgil agent (Node.js)"]
     R[Readers] --> J[Judge] --> P[Planner] --> G[Discipline Rules] --> A[Actions]
     A --> MR[Match Report]
+    J --> RF[Referee feed<br/>read + publish only]
+    TG[Telegram bot]
   end
   LP -- loan + price --> R
   SS -- reference price --> R
@@ -60,15 +67,17 @@ flowchart LR
   A -- Bench: depositFor --> LP
   A -- Drop Deep: guardianDeleverage --> LP
   MR --> HCS
-  D[Dashboard<br/>127.0.0.1] -- reads status, VAR Review --> Agent
+  RF --> REF
+  TG <-- alerts, Approve/Reject, /status, /card --> U((Borrower's phone))
+  D[Dashboard<br/>127.0.0.1<br/>game · player card] -- reads status, VAR Review --> Agent
   HCS -- mirror node --> D
 ```
 
 | Folder | What's in it |
 |--------|--------------|
 | [`/contracts`](contracts) | Test lending pool, oracle adapter with DEMO fault modes, mock swap, mock USDC (Solidity + Hardhat) |
-| [`/agent`](agent) | Price readers, judge, planner, Discipline Rules, actions, HCS Match Report, VAR Review, run loop |
-| [`/dashboard`](dashboard) | Local web page: score gauge, prices, state, VAR Review box, live Match Report feed, demo drills |
+| [`/agent`](agent) | Price readers, judge, planner, Discipline Rules, actions, HCS Match Report, VAR Review, run loop, Telegram bot, referee feed, game engine, player card, background service |
+| [`/dashboard`](dashboard) | Local web page: live pitch, state card, prices, score gauge, VAR Review, Match Report feed, Telegram connect, **Try to score on Virgil**, **Player card** |
 | [`/specs`](specs/SPEC.md) | The spec — every threshold, rule and decision, with reasons |
 | [`/docs`](docs) | AI usage log |
 
@@ -117,6 +126,38 @@ Every check, for each watched loan (SPEC §4–§9):
 
 ---
 
+## What's around the core
+
+All of these only read, publish, or use labelled drills and the borrower's own transactions —
+none of them changes a state, an amount, a threshold or a Discipline Rule.
+
+**Telegram** — `@Virgil_theloanbot`. The borrower links a chat from the dashboard (one wallet
+signature → a one-time code or QR → tap Start). Linked chats get state changes, rescues (with a
+highlight image), alerts, and **VAR Review with Approve / Reject buttons**; `/status` and `/card`
+work there too. Unlinked chats get no messages at all.
+
+**Always on** — `npm run service -- install` runs Virgil and the dashboard as macOS background
+services: they start at login, restart after a crash, and stay stopped after a clean stop. A
+second copy of Virgil refuses to start (two could act on the same loan).
+
+**Try to score on Virgil** — a game on the dashboard: you are the market and attack the demo loan;
+the *running* Virgil defends with its normal rules. Four preset attacks (scenarios B, C, A, F)
+plus a **Custom attack** where you set health, Bench, the price fault (±50% shift, zero, stale)
+and the order — Virgil's own judge predicts its answer before you shoot. Virgil saves if the loan
+stays out of liquidation and nothing is sold at a fake price. Every round starts and ends at the
+same baseline (400 HBAR · health 1.50 · Bench 210) via `npm run demo -- reset`.
+
+**Public referee feed + track record** (SPEC §17) — Virgil publishes oracle fault calls
+(`FAULT_SUSPECTED` / `FAULT_CONFIRMED` / `OK`) to a public HCS topic anyone can follow, then
+checks each call 10 minutes later (`CORRECT` / `FALSE_ALARM` / `UNRESOLVED`). The dashboard shows
+the call accuracy once n ≥ 5. Drills and Virgil's own data problems are never published.
+
+**Player card** — Virgil's stats from the public Match Reports (saves confirmed ≥ 1.55, clean
+sheets, VAR calls, Red Cards, call accuracy), real-market events only. Opens with a card reveal
+and downloads as a PNG; each rescue gets a shareable highlight image.
+
+---
+
 ## Setup
 
 **Prerequisites:** Node.js 20+ (built with 24), and Hedera **testnet** ECDSA accounts from
@@ -131,7 +172,7 @@ cp .env.example .env        # fill in accounts, keys, RPC URLs and oracle addres
 **1. Contracts** (Hardhat 2)
 ```bash
 cd contracts && npm install
-npm test                    # 36 tests: pool, adapter, mock swap, demo scenarios
+npm test                    # 43 tests: pool, adapter, mock swap, demo scenarios
 npm run deploy:adapter      # → ORACLE_ADAPTER_ADDRESS in .env
 npm run deploy:pool         # → LENDING_POOL_ADDRESS, MOCK_USDC_ADDRESS, MOCK_SWAP_ADDRESS
 ```
@@ -139,8 +180,9 @@ npm run deploy:pool         # → LENDING_POOL_ADDRESS, MOCK_USDC_ADDRESS, MOCK_
 **2. Agent**
 ```bash
 cd ../agent && npm install
-npm test                    # 95 tests: readers, judge, planner, rules, review, report, loop
+npm test                    # 167 tests: readers, judge, planner, rules, review, report, loop, Telegram, referee, game, card
 npm run topic:create        # → HCS_TOPIC_ID in .env
+npm run topic:create -- --name referee   # → PUBLIC_FEED_TOPIC_ID in .env (optional)
 npm run prices              # live: Chainlink, SaucerSwap, Supra and the gaps
 npm run judge               # live: judge the borrower's loan once (read-only)
 ```
@@ -151,6 +193,13 @@ npm run virgil                              # dry run: judges and plans, sends n
 npm run virgil -- --execute                 # live (loan glance reacts to changes within ~10 s)
 cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 ```
+Or keep both running in the background (macOS): `cd agent && npm run service -- install`
+(`status`, `stop`, `start`, `restart`, `logs`, `uninstall`).
+
+**4. Optional**
+- Telegram: put `TELEGRAM_BOT_TOKEN` (from @BotFather) in `.env`, `npm run telegram:setup`, then
+  link a chat from the dashboard (✈ Connect Telegram).
+- Demo loan: `npm run demo -- status | reset | score 1.25 | bench 0`.
 
 ## Demo scenarios (SPEC §12)
 
@@ -159,7 +208,7 @@ cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 | A | `npm run setup:loan -- --score 1.25` | REAL_DROP → Bench → 1.6 → Match Report | ✅ live on testnet |
 | B | score 1.33, dashboard drill **−5%** | VAR Check → no selling → VAR Review → Approve → Bench | ✅ live on testnet |
 | C | drill **Zero** or **Stale 3 h** | Red Card → no action; pool blocks liquidation at zero | ✅ live on testnet |
-| D | Bench empty, score 1.25 | Drop Deep within 1% slippage → 1.6 | ✅ tested (contracts + agent) |
+| D | Bench empty, score 1.25 | Drop Deep within 1% slippage → 1.6 | ✅ live on testnet |
 | E | market moves ≥ 3% during CALM | wake-up alarm → immediate check | ✅ tested (agent) |
 | — | loan or price changes during CALM | loan glance (every 10 s) → immediate check | ✅ live (seen in C and F) |
 | F | drill −5% first, borrow to 1.09 | VAR Check + Emergency → Bench without approval | ✅ live on testnet |
@@ -173,7 +222,7 @@ cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
   `test/MockAggregator.sol`, deploy/drill/smoke scripts, and all contract tests.
 - Agent: everything in `agent/src` (readers, judge, planner, guardrails, actions, review, Match
   Report, HCS outbox, saved state, scheduler, run loop) and `agent/scripts`, plus all agent tests.
-- Dashboard: `dashboard/server.js` and `dashboard/public/index.html`.
+- Dashboard: `dashboard/server.js` and `dashboard/public/index.html` (incl. the game and player card).
 - The spec (`specs/SPEC.md`).
 
 **Reused (libraries and public infrastructure):**
@@ -184,7 +233,9 @@ cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 - Interfaces written from official docs: Chainlink `AggregatorV3Interface`, Supra `getSvalue`,
   Uniswap-V3-style pool `slot0`/`liquidity` (SaucerSwap V2).
 - Public services: Chainlink and Supra feeds on Hedera testnet, SaucerSwap V2 pool on mainnet
-  (read-only), Hashio JSON-RPC relay, Hedera mirror node.
+  (read-only), Hashio JSON-RPC relay, Hedera mirror node, Telegram Bot API.
+- [qrcode](https://github.com/soldair/node-qrcode) (Telegram link QR) and
+  [@resvg/resvg-js](https://github.com/yisibl/resvg-js) (SVG → PNG for highlights and the player card).
 
 ---
 
@@ -194,7 +245,14 @@ cd ../dashboard && npm run start:drills     # http://127.0.0.1:8787
 - The public mainnet relay sometimes times out on SaucerSwap reads; Virgil then fails safe into VAR Check.
 - Drop Deep uses a **labelled mock swap** (testnet SaucerSwap pools don't track the real price).
 - In the demo the operator and borrower are the same account; the agent is separate.
-- Planned (SPEC §17–§18): public referee feed, track record, consent v2 in the pool, ENS identity, agent registry.
+- **Testnet, own pool only**: Virgil protects loans in its test lending pool; it is not connected
+  to a mainnet lending protocol. The dashboard runs locally (127.0.0.1), not hosted.
+- **Red Card gap (found with the custom game attack)**: a fake price drop > 10% is a Red Card, in
+  which Virgil takes no action. If health falls below 1.0 at that fake price, the pool would allow
+  liquidation. Adding collateral from the Bench would be safe there (it sells nothing); whether to
+  allow it is an open spec decision.
+- The wake-up alarm (scenario E) is tested in code; its live run is waiting for a market move.
+- Planned (SPEC §18): consent v2 in the pool, brain fingerprint + Earned Power, ENS identity, agent registry; an MCP server for other AI agents.
 
 ---
 
