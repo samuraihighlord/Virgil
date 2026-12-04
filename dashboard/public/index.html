@@ -278,6 +278,18 @@
   .phase { display: flex; gap: 6px; margin-bottom: 8px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
   .phase span { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--edge); color: var(--faint); }
   .phase span.on { color: #ffe7a8; border-color: #f5c242; background: #f5c24222; } .phase span.ok { color: #34d399; border-color: #34d39966; }
+  .custom { margin-top: 10px; border: 1px solid #f5c24266; border-radius: 14px; padding: 14px 16px; background: rgba(245,194,66,.04); }
+  .custom h4 { margin: 0 0 4px; font-size: 15px; display: flex; justify-content: space-between; } .custom h4 span { font-size: 11px; color: var(--faint); font-weight: 500; }
+  .cf { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-top: 10px; }
+  .cf label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+  .cf label b { font-size: 14px; color: var(--text); letter-spacing: 0; text-transform: none; }
+  .cf input[type=range] { width: 100%; accent-color: #f5c242; }
+  .cf select, .cf input[type=number] { font: inherit; font-size: 13px; color: var(--text); background: rgba(0,0,0,.3); border: 1px solid var(--edge); border-radius: 8px; padding: 6px 8px; }
+  .seg { display: flex; gap: 0; border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; font: inherit; font-size: 12px; padding: 7px 8px; background: none; border: 0; color: var(--muted); cursor: pointer; }
+  .seg button.on { background: #f5c24233; color: #ffe7a8; }
+  .predict { margin-top: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--edge); background: rgba(0,0,0,.2); font-size: 13px; }
+  .predict .st { font-weight: 800; } .predict .risk { color: #ff8fa3; margin-top: 6px; } .predict .err { color: #ffd28a; }
   .blocked { margin-top: 10px; font-size: 12.5px; color: #ffd28a; } .blocked li { margin: 2px 0; }
   .history { margin: 12px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
   .history li { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--edge); }
@@ -498,6 +510,19 @@
     <div class="board"><div class="side"><div class="who">Virgil</div><div class="pts v" id="gV">0</div></div><div class="dash">–</div>
       <div class="side"><div class="who">Market</div><div class="pts m" id="gM">0</div></div></div>
     <div class="attacks" id="gAttacks"></div>
+    <div class="custom" id="gCustom">
+      <h4>🎯 Custom attack <span>set your own values — really test Virgil</span></h4>
+      <div class="cf">
+        <label>Health to borrow to <b id="cHealthV">1.25</b><input type="range" id="cHealth" min="1.07" max="2" step="0.01" value="1.25"></label>
+        <label>Bench (rescue buffer) <b id="cBenchV">210 HBAR</b><input type="range" id="cBench" min="0" max="400" step="10" value="210"></label>
+        <label>Price fault <select id="cFault"><option value="none">None — real price</option><option value="shift" selected>Fake price shift</option><option value="zero">Zero price</option><option value="stale">Stale price</option></select></label>
+        <label id="cShiftL">Fake price shift <b id="cShiftV">−5%</b><input type="range" id="cShift" min="-50" max="50" step="0.5" value="-5"></label>
+        <label id="cStaleL" hidden>Stale by (minutes) <input type="number" id="cStale" min="1" max="1440" value="180"></label>
+        <label>Order <div class="seg" id="cOrder"><button type="button" data-o="borrowFirst" class="on">Borrow, then fault</button><button type="button" data-o="faultFirst">Fault first, then borrow</button></div></label>
+      </div>
+      <div class="predict" id="cPredict">Move a slider to see what Virgil's rules say it will do.</div>
+      <button class="btn" id="cShoot" style="margin-top:10px;background:#f5c24222;border-color:#f5c242" disabled>Shoot</button>
+    </div>
     <ul class="blocked" id="gBlocked" hidden></ul>
     <div class="round" id="gRound" hidden></div>
     <div class="faint" id="gBudget" style="margin-top:10px"></div>
@@ -1294,7 +1319,7 @@ async function gameRefresh() {
   if ($("gameModal").hidden) return;
   $("gV").textContent = g.virgil; $("gM").textContent = g.market;
   const t = Math.floor(Date.now() / 1000), blocked = g.blocked ?? [];
-  $("gAttacks").innerHTML = g.attacks.map((a) => {
+  $("gAttacks").innerHTML = g.attacks.filter((a) => a.id !== "custom").map((a) => {
     const lock = a.lockedUntil ? `Locked ${Math.ceil((a.lockedUntil - t) / 60)} min (you rejected)` : "";
     const off = cur || blocked.length || lock;
     return `<div class="atk"><h4>${esc(a.name)} <span>Scenario ${esc(a.scenario)}</span></h4>
@@ -1302,6 +1327,7 @@ async function gameRefresh() {
       <button class="btn" data-atk="${esc(a.id)}" ${off ? "disabled" : ""}>${lock ? esc(lock) : "Shoot"}</button></div>`;
   }).join("");
   $("gAttacks").querySelectorAll("button[data-atk]").forEach((b) => { b.onclick = () => gamePlay(b.dataset.atk); });
+  customReady.blocked = Boolean(cur || blocked.length); customShootState();
   $("gBlocked").hidden = !blocked.length || Boolean(cur);
   $("gBlocked").innerHTML = blocked.map((w) => `<li>⚠ ${esc(w)}</li>`).join("");
   $("gRound").hidden = !cur;
@@ -1315,12 +1341,39 @@ async function gameRefresh() {
   $("gHistory").innerHTML = g.rounds.map((r) => `<li><span class="res ${esc(r.result)}">${r.result === "NO_RESULT" ? "—" : esc(r.result)}</span>
     <span>${esc(r.name)}</span><span class="muted" style="flex:1">${esc(r.note)}</span><span class="faint">${new Date(r.endedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></li>`).join("");
 }
-async function gamePlay(attack) {
-  const r = await post("/api/game/play", { attack }).catch((e) => ({ error: e.message }));
+// ── Custom attack: live prediction from Virgil's own judge (server), then shoot ──
+const customReady = { blocked: true, valid: false, params: null };
+const cParams = () => ({ health: Number($("cHealth").value), benchHbar: Number($("cBench").value), fault: $("cFault").value,
+  shiftPct: Number($("cShift").value), staleMin: Number($("cStale").value), order: $("cOrder").querySelector(".on").dataset.o });
+function customShootState() { $("cShoot").disabled = customReady.blocked || !customReady.valid; }
+let cTimer = null;
+function customChanged() {
+  const p = cParams();
+  $("cHealthV").textContent = p.health.toFixed(2); $("cBenchV").textContent = `${p.benchHbar} HBAR`;
+  $("cShiftV").textContent = `${p.shiftPct > 0 ? "+" : p.shiftPct < 0 ? "−" : ""}${Math.abs(p.shiftPct)}%`;
+  $("cShiftL").hidden = p.fault !== "shift"; $("cStaleL").hidden = p.fault !== "stale";
+  customReady.valid = false; customShootState();
+  clearTimeout(cTimer);
+  cTimer = setTimeout(async () => {
+    const r = await post("/api/game/preview", { params: p }).catch((e) => ({ ok: false, errors: [e.message] }));
+    customReady.valid = r.ok; customReady.params = r.params; customShootState();
+    if (!r.ok) { $("cPredict").innerHTML = (r.errors ?? []).map((e) => `<div class="err">⚠ ${esc(e)}</div>`).join(""); return; }
+    const x = r.prediction, S = stOf(x.state);
+    $("cPredict").innerHTML = `<div><span class="st" style="color:${S.color}">${esc(S.name)}</span> · pool health ${esc(x.poolScore)}${x.gapPct === null ? "" : ` · price gap ${x.gapPct.toFixed(2)}%`}</div>
+      <div style="margin-top:4px">Virgil's rules say: ${esc(x.expect)}</div>${x.risk ? `<div class="risk">⚠ ${esc(x.risk)}</div>` : ""}
+      <div class="faint" style="margin-top:4px">Predicted with Virgil's own judge at today's price. Virgil scores a save if the loan stays out of liquidation and nothing is sold at a fake price.</div>`;
+  }, 250);
+}
+["cHealth", "cBench", "cFault", "cShift", "cStale"].forEach((id) => $(id).addEventListener("input", customChanged));
+$("cOrder").querySelectorAll("button").forEach((b) => { b.onclick = () => { $("cOrder").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); customChanged(); }; });
+$("cShoot").onclick = () => { if (customReady.valid) gamePlay("custom", customReady.params); };
+
+async function gamePlay(attack, params = null) {
+  const r = await post("/api/game/play", { attack, params }).catch((e) => ({ error: e.message }));
   if (r.error) { $("gBlocked").hidden = false; $("gBlocked").innerHTML = `<li>⚠ ${esc(r.error)}</li>`; return; }
   gameRefresh();
 }
-$("gameOpen").onclick = () => { $("gameModal").hidden = false; gameRefresh(); };
+$("gameOpen").onclick = () => { $("gameModal").hidden = false; gameRefresh(); customChanged(); };
 $("gameClose").onclick = () => { $("gameModal").hidden = true; };
 $("gameModal").onclick = (e) => { if (e.target === $("gameModal")) $("gameModal").hidden = true; };
 gameRefresh(); setInterval(gameRefresh, 2000);

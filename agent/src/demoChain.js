@@ -80,10 +80,26 @@ export function createDemoChain({ config, keys, readers, log = console.log }) {
     return setDrill(config.testnetRpcUrl, keys.operator, config.adapterAddress, mode, param);
   }
 
-  /** Back to the baseline: drill NORMAL, guardian set, 400 HBAR · 1.50 · Bench 210. */
-  async function reset({ dryRun = false } = {}) {
+  async function usdcBalance() {
+    const usdc = new ethers.Contract(await pool.usdc(), ERC20_ABI, borrower);
+    return usdc.balanceOf(borrower.address);
+  }
+
+  /** Back to the baseline: drill NORMAL, guardian set, 400 HBAR · 1.50 · Bench 210 (or `benchTinybars`). */
+  async function reset({ dryRun = false, benchTinybars = BASELINE.benchTinybars } = {}) {
+    const target = { ...BASELINE, benchTinybars };
+    if (!dryRun) {
+      // While a fault is on, the real-price health can be anything: repay the debt FIRST so that
+      // switching the price back can't leave the loan under 1.3 (Virgil would race the reset).
+      const cur = await getDrill(config.testnetRpcUrl, config.adapterAddress);
+      if (cur.mode !== "NORMAL") {
+        const l = await loan(), bal = await usdcBalance();
+        const amount = l.debtUsdc < bal ? l.debtUsdc : bal;
+        if (amount > 0n) await run([{ op: "repay", amount }]);
+      }
+    }
     const drillTx = dryRun ? null : await drill("NORMAL");
-    const steps = planReset(await loan(), BASELINE);
+    const steps = planReset(await loan(), target);
     if (dryRun) return { steps, txs: [] };
     await ensureGuardian();
     const txs = await run(steps);

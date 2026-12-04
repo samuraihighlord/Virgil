@@ -20,6 +20,7 @@ import { createReaders } from "../agent/src/readers/index.js";
 import { DEFAULT_STATE_PATH } from "../agent/src/state.js";
 import { createDemoChain, readAgentStatus } from "../agent/src/demoChain.js";
 import { createGame, DEFAULT_GAME_PATH } from "../agent/src/game.js";
+import { validateCustom, predictCustom, CUSTOM_LIMITS } from "../agent/src/customAttack.js";
 import { computeCard, fetchMatchReports } from "../agent/src/card.js";
 import { highlightPng } from "../agent/src/highlight.js";
 import { cardPng } from "../agent/src/cardImage.js";
@@ -124,7 +125,18 @@ const game = DRILLS && DEMO_KEY ? (() => {
     } catch (err) { why.push(`Couldn't read balances: ${err.shortMessage ?? err.message}`); }
     return why;
   };
-  return createGame({ demo, readStatus: () => readAgentStatus(DEMO_WALLET), readWalletState, checks });
+  // Custom attack: validate the player's values and predict Virgil's answer with its own judge.
+  const prepareCustom = async (params) => {
+    const d = await getDrill(config.testnetRpcUrl, config.adapterAddress);
+    if (d.mode !== "NORMAL") return { ok: false, errors: ["A price drill is still on — wait for the reset to finish."] };
+    const loan = await demo.loan();
+    const free = Number(tiny(await readers.testnet.getBalance(DEMO_WALLET))) / 1e8;
+    // The Bench is refilled from the loan's own Bench + free HBAR during the reset.
+    const v = validateCustom(params, { freeHbar: free + Number(loan.benchTinybars ?? 0n) / 1e8 });
+    if (!v.ok) return v;
+    return { ...v, prediction: predictCustom(v.params, loan.poolPrice) };
+  };
+  return createGame({ demo, readStatus: () => readAgentStatus(DEMO_WALLET), readWalletState, checks, prepareCustom });
 })() : null;
 let gameInfo = { at: 0, data: null };
 
@@ -194,7 +206,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/game") {
       if (!game) return send(res, 200, { enabled: false, why: "Start the dashboard with --drills (demo borrower key in .env) to play." });
       if (Date.now() - gameInfo.at > 3_000 || gameInfo.data?.current) gameInfo = { at: Date.now(), data: await game.info() }; // balances cached 3 s
-      return send(res, 200, { enabled: true, ...gameInfo.data });
+      return send(res, 200, { enabled: true, customLimits: CUSTOM_LIMITS, ...gameInfo.data });
     }
     if (req.method === "GET" && url.pathname === "/api/card") {
       return send(res, 200, { card: await playerCard() });
@@ -273,9 +285,14 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, link: tgLink(await telegramBot(), code) });
       }
 
+      if (url.pathname === "/api/game/preview") {
+        if (!game) return send(res, 403, { error: "game is off (start the dashboard with --drills)" });
+        return send(res, 200, await game.preview(body.params ?? {}).catch((err) => ({ ok: false, errors: [err.shortMessage ?? err.message] })));
+      }
+
       if (url.pathname === "/api/game/play") {
         if (!game) return send(res, 403, { error: "game is off (start the dashboard with --drills)" });
-        const round = await game.play(String(body.attack ?? "")).catch((err) => ({ error: err.message }));
+        const round = await game.play(String(body.attack ?? ""), body.params ?? null).catch((err) => ({ error: err.message }));
         gameInfo.at = 0;
         return round.error ? send(res, 409, round) : send(res, 200, { ok: true, round });
       }
