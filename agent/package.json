@@ -15,7 +15,9 @@
     "topic:create": "node scripts/create-topic.js",
     "virgil": "node scripts/virgil.js",
     "telegram:setup": "node scripts/telegram-setup.js",
-    "telegram:sign": "node scripts/telegram-sign.js"
+    "telegram:sign": "node scripts/telegram-sign.js",
+    "service": "node scripts/service.js",
+    "demo": "node scripts/demo.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

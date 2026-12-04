@@ -6,7 +6,7 @@
 //   --calm 60   --watch 20   --pressure 10   --frozen 10   (seconds)
 //   --wake-pct 3   --no-wake
 //   --wallets 0xA,0xB      (default: the borrower from .env)
-// Stop with Ctrl+C: it finishes the current check, saves state, and exits cleanly.
+// Stop with Ctrl+C (or `npm run service -- stop`): it finishes the current check, saves state, and exits cleanly.
 
 import { ethers } from "ethers";
 import { loadConfig, loadKeys } from "../src/config.js";
@@ -23,6 +23,7 @@ import { snapshotOf, writeStatus } from "../src/status.js";
 import { createReasoner } from "../src/reason.js";
 import { createNotifier } from "../src/notify.js";
 import { createTelegram } from "../src/telegram.js";
+import { acquireLock } from "../src/lock.js";
 
 const flag = (name) => process.argv.includes(`--${name}`);
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -37,6 +38,10 @@ if (opt("wake-pct")) intervals.wakePct = Number(opt("wake-pct"));
 if (flag("no-wake")) intervals.wakeOn = false;
 validateIntervals(intervals);
 if (execute && !config.hcsTopicId) throw new Error("HCS_TOPIC_ID missing: run `npm run topic:create` first");
+// One Virgil at a time: two copies could both act on the same loan (and fight over Telegram updates).
+let releaseLock;
+try { releaseLock = acquireLock(); } catch (err) { console.error(err.message); process.exit(1); }
+process.on("exit", releaseLock);
 
 const readers = createReaders(config);
 const actors = createActors(readers, keys, config);
@@ -61,7 +66,8 @@ const notifier = createNotifier(telegram, { log, dryRun: !execute }); // null wi
 process.on("unhandledRejection", (err) => log(`unhandled rejection: ${err?.message ?? err} — continuing`));
 process.on("uncaughtException", (err) => log(`uncaught exception: ${err?.message ?? err} — continuing`));
 let stopping = false;
-process.on("SIGINT", () => { if (!stopping) log("stopping after the current check…"); stopping = true; });
+// Ctrl+C (SIGINT) and a service stop (SIGTERM, launchd) both finish the current check and save state.
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { if (!stopping) log("stopping after the current check…"); stopping = true; });
 
 // ── One check of one wallet: Clearance + Match Report ──
 async function tick(user) {
