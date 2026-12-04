@@ -7,6 +7,9 @@
 // - No answer = no action.
 // - An approval is used ONCE, only while unexpired, and only if Virgil re-judges the SAME kind of
 //   situation (same allowed action). It caps the amount at what the human approved.
+// - A rejection sticks: Virgil doesn't ask again about the same kind of situation for one review
+//   timeout (10 min) after the "no". A different situation (e.g. prices agree again → REAL_DROP)
+//   asks at once; below 1.1 the Emergency override needs no review at all.
 // - The dashboard never touches saved state directly: it drops a small decision file that the
 //   agent reads on its next check (no two processes writing the same file).
 
@@ -17,18 +20,28 @@ export const REVIEW = Object.freeze({
   PENDING: "PENDING", APPROVED: "APPROVED", REJECTED: "REJECTED", TIMEOUT: "TIMEOUT", USED: "USED",
 });
 
-/** Open a review for this wallet, or keep the existing live one (no duplicates every 10 s). */
+/** Was this review rejected recently, for the same kind of situation? (then don't ask again yet) */
+export function recentlyRejected(review, verdict, now, timeoutSec) {
+  return Boolean(review && review.status === REVIEW.REJECTED && review.allowed === verdict.allowed &&
+    now < (review.decidedAt ?? review.createdAt) + timeoutSec);
+}
+
+/**
+ * Open a review for this wallet, or keep the existing live one (no duplicates every 10 s).
+ * @returns { review, created, suppressed } — suppressed: the human said no recently; don't ask.
+ */
 export function openReview(wallet, { now, verdict, kind, tinybars, amountUsd, timeoutSec }) {
   const r = wallet.review;
   if (r && (r.status === REVIEW.PENDING || r.status === REVIEW.APPROVED) && now < r.expiresAt) {
-    return { review: r, created: false };
+    return { review: r, created: false, suppressed: false };
   }
+  if (recentlyRejected(r, verdict, now, timeoutSec)) return { review: r, created: false, suppressed: true };
   wallet.review = {
     id: `r${now}`, createdAt: now, expiresAt: now + timeoutSec, status: REVIEW.PENDING,
     allowed: verdict.allowed, state: verdict.state, kind, tinybars, amountUsd,
     gapBps: verdict.gapBps, score: verdict.score,
   };
-  return { review: wallet.review, created: true };
+  return { review: wallet.review, created: true, suppressed: false };
 }
 
 /**

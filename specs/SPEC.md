@@ -170,6 +170,12 @@
   otherwise the template sentence is used (§16).
 - If a VAR Review is pending and the pool score falls below 1.1, the Emergency override applies
   immediately (the pending review is closed as `TIMEOUT`, logged).
+- **A Reject sticks:** after the borrower rejects a VAR Review, Virgil does not open another one for
+  the same kind of situation (same allowed action) for one review timeout (10 min) after the
+  "no"; it keeps checking and reports `BLOCKED · REJECTED_RECENTLY`. A different situation asks at
+  once; below 1.1 the Emergency override needs no review, so a Reject can't block it. A timeout
+  (no answer) is not a Reject. After the 10 min, if still needed, Virgil asks once more with
+  fresh numbers. (Found live 2026-12-04: without this, a Reject was re-asked within ~30 s.)
 - **Effective limits = the SMALLEST of:** these rules × the Earned Power level multiplier (§18.5),
   and, for Drop Deep, the borrower's on-chain consent (§18.3). Identity features can only make
   limits **tighter**, never looser.

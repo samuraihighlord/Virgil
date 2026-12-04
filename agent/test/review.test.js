@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { openReview, resolveReview, supersedeByEmergency, approvalFor, writeDecision, takeDecision, REVIEW } from "../src/review.js";
+import { openReview, resolveReview, supersedeByEmergency, approvalFor, writeDecision, takeDecision, recentlyRejected, REVIEW } from "../src/review.js";
 import { checkRules, DECISION } from "../src/guardrails.js";
 import { ALLOWED, STATE } from "../src/judge.js";
 import { RULES } from "../src/config.js";
@@ -71,4 +71,50 @@ test("decision files: written by the dashboard, consumed once by the agent", () 
   assert.equal(takeDecision(dir, "r123"), null); // consumed
   assert.throws(() => writeDecision(dir, "r1", "maybe"));
   assert.equal(takeDecision(dir, "../../etc/passwd"), null); // ids are sanitised
+});
+
+// ── A rejection sticks (no re-asking every 10 s) ───────────────────────
+const ask = (w, now, verdict = suspicious) => openReview(w, { now, verdict, kind: "BENCH", tinybars: 1n, amountUsd: USD(5), timeoutSec: 600 });
+
+test("after Reject, the same situation isn't asked again for 10 minutes", () => {
+  const w = {}; ask(w, NOW);
+  resolveReview(w.review, "reject", NOW + 20);
+  for (const t of [NOW + 30, NOW + 300, NOW + 619]) {
+    const r = ask(w, t);
+    assert.equal(r.created, false); assert.equal(r.suppressed, true);
+    assert.equal(w.review.status, REVIEW.REJECTED); // still the rejected one, nothing new opened
+  }
+});
+
+test("after the 10 minutes, Virgil asks once more (fresh numbers)", () => {
+  const w = {}; ask(w, NOW);
+  resolveReview(w.review, "reject", NOW + 20);
+  const r = ask(w, NOW + 620);
+  assert.equal(r.created, true); assert.equal(r.suppressed, false);
+  assert.equal(w.review.status, REVIEW.PENDING);
+  assert.equal(w.review.id, `r${NOW + 620}`);
+});
+
+test("a different situation asks at once, even right after a Reject", () => {
+  const w = {}; ask(w, NOW);
+  resolveReview(w.review, "reject", NOW + 20);
+  const realDrop = { state: STATE.REAL_DROP, allowed: ALLOWED.CLEARANCE, emergency: false, gapBps: 10n, score: 1n };
+  const r = ask(w, NOW + 30, realDrop);
+  assert.equal(r.created, true); assert.equal(r.suppressed, false);
+});
+
+test("Emergency (< 1.1) needs no review, so a recent Reject can't block it", () => {
+  const w = {}; ask(w, NOW);
+  resolveReview(w.review, "reject", NOW + 20);
+  const emergency = { state: STATE.SUSPICIOUS, allowed: ALLOWED.BENCH_EMERGENCY, emergency: true, gapBps: 500n, score: 105n * 10n ** 16n };
+  assert.equal(recentlyRejected(w.review, emergency, NOW + 30, 600), false);
+  const d = checkRules({ verdict: emergency, amountUsd: USD(20), history: { actions: [], lastActionAt: null }, agentBalanceTinybars: 100n * 10n ** 8n, now: NOW + 30, rules: RULES, approval: null });
+  assert.equal(d.decision, DECISION.EXECUTE);
+});
+
+test("a timeout (no answer) doesn't count as a Reject", () => {
+  const w = {}; ask(w, NOW);
+  resolveReview(w.review, null, NOW + 600);
+  assert.equal(w.review.status, REVIEW.TIMEOUT);
+  assert.equal(ask(w, NOW + 610).created, true);
 });

@@ -125,10 +125,14 @@ export async function clearanceTick(ctx, user) {
   // NEEDS_REVIEW → open (or keep) a VAR Review; no answer = no action. BLOCKED → just report.
   const needsReviewOrBlocked = (rep, d, kind) => {
     if (d.decision === DECISION.NEEDS_REVIEW) {
-      const { review, created } = openReview(wallet, {
+      const { review, created, suppressed } = openReview(wallet, {
         now: rep.time, verdict, kind, tinybars: d.tinybars, amountUsd: d.amountUsd, timeoutSec: rules.reviewTimeoutSec,
       });
       rep.review = review;
+      if (suppressed) { // the borrower said no recently: respect it, keep watching, don't ask again yet
+        rep.decision = { ...d, decision: DECISION.BLOCKED, reason: "REJECTED_RECENTLY" };
+        return rep;
+      }
       rep.reviewCreated = created;
       rep.alerts.push("VAR_REVIEW_REQUIRED");
       persist();
