@@ -34,7 +34,7 @@ who decided; `"reasonBy": "llm" | "template"` says who wrote the sentence (the A
 
 ```bash
 git clone https://github.com/samuraihighlord/Virgil.git && cd Virgil
-cd agent && npm install && npm test          # 167 tests, offline
+cd agent && npm install && npm test          # 170 tests, offline
 cd ../contracts && npm install && npm test   # 43 tests, local Hardhat chain
 ```
 
@@ -60,7 +60,9 @@ live session or the demo video you'll see:
 3. **Try to score on Virgil** — the judge plays the market: preset attacks or a **Custom attack**
    (choose health, Bench, a fake price of ±50%, a zero or stale price, and the order). Virgil's own
    judge predicts its answer before you shoot; then the live Virgil defends on testnet.
-4. **Player card** — pack-style reveal of Virgil's real stats (drills and game rounds excluded),
+4. **Ask the referee (MCP)** — any AI agent can call `price_check` / `loan_status` before it acts:
+   `claude mcp add virgil-referee -- node agent/scripts/mcp.js` (read-only, no keys).
+5. **Player card** — pack-style reveal of Virgil's real stats (drills and game rounds excluded),
    downloadable as a PNG, plus highlight images of each rescue.
 
 **Try to break it**: the custom attack exposes one real limit — a fake drop > 10% is a Red Card,

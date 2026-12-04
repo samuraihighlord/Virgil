@@ -156,6 +156,16 @@ the call accuracy once n ≥ 5. Drills and Virgil's own data problems are never 
 sheets, VAR calls, Red Cards, call accuracy), real-market events only. Opens with a card reveal
 and downloads as a PNG; each rescue gets a shareable highlight image.
 
+**Ask the referee (MCP)** — Virgil as a tool for *other* AI agents. `npm run mcp` starts a
+read-only [Model Context Protocol](https://modelcontextprotocol.io) server (stdio) with four tools:
+`price_check` (is Chainlink's HBAR/USD price trustworthy right now?), `loan_status(wallet)`,
+`referee_feed(limit)` and `track_record`. It loads no private keys and can't send a transaction,
+answer a VAR Review or run a drill. Connect it to any MCP client, e.g. Claude Code:
+```bash
+claude mcp add virgil-referee -- node /path/to/Virgil/agent/scripts/mcp.js
+```
+or a JSON config: `{ "mcpServers": { "virgil-referee": { "command": "node", "args": ["/path/to/Virgil/agent/scripts/mcp.js"] } } }`.
+
 ---
 
 ## Setup
@@ -180,7 +190,7 @@ npm run deploy:pool         # → LENDING_POOL_ADDRESS, MOCK_USDC_ADDRESS, MOCK_
 **2. Agent**
 ```bash
 cd ../agent && npm install
-npm test                    # 167 tests: readers, judge, planner, rules, review, report, loop, Telegram, referee, game, card
+npm test                    # 170 tests: readers, judge, planner, rules, review, report, loop, Telegram, referee, game, card
 npm run topic:create        # → HCS_TOPIC_ID in .env
 npm run topic:create -- --name referee   # → PUBLIC_FEED_TOPIC_ID in .env (optional)
 npm run prices              # live: Chainlink, SaucerSwap, Supra and the gaps
@@ -252,7 +262,8 @@ Or keep both running in the background (macOS): `cd agent && npm run service -- 
   liquidation. Adding collateral from the Bench would be safe there (it sells nothing); whether to
   allow it is an open spec decision.
 - The wake-up alarm (scenario E) is tested in code; its live run is waiting for a market move.
-- Planned (SPEC §18): consent v2 in the pool, brain fingerprint + Earned Power, ENS identity, agent registry; an MCP server for other AI agents.
+- Planned (SPEC §18): consent v2 in the pool, brain fingerprint + Earned Power, ENS identity, agent registry.
+- The MCP server runs over stdio (local); a hosted HTTP endpoint and x402 paid calls are not built.
 
 ---
 

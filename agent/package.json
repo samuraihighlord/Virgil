@@ -17,14 +17,17 @@
     "telegram:setup": "node scripts/telegram-setup.js",
     "telegram:sign": "node scripts/telegram-sign.js",
     "service": "node scripts/service.js",
-    "demo": "node scripts/demo.js"
+    "demo": "node scripts/demo.js",
+    "mcp": "node scripts/mcp.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
     "@hashgraph/sdk": "^2.81.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
     "dotenv": "^18.0.10",
     "ethers": "^6.17.0",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
   }
 }
