@@ -5,121 +5,360 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Virgil Dashboard</title>
 <style>
-  /* Colour tokens (light + dark). States use brand colours. */
+  /* ── Tokens. The state colour (--state) drives the head, the card, the pitch and a few glows. ── */
+  @property --state { syntax: "<color>"; inherits: true; initial-value: #22c3e6; }
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #14171a; --muted: #5b6672; --line: #e3e7ec;
-    --calm: #1f9d55; --pressure: #d97706; --var: #2563eb; --red: #dc2626; --demo: #9333ea;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #0e1116; --card: #161b22; --text: #e6edf3; --muted: #8b98a5; --line: #2a313b; }
+    --bg0: #040b16; --bg1: #0a1a2e; --bg2: #0f2742;
+    --text: #e8f3fb; --muted: #8fa6bb; --faint: #5f7890;
+    --glass: rgba(140, 200, 255, .06); --glass-hi: rgba(255, 255, 255, .16); --edge: rgba(160, 215, 255, .16);
+    --brand: #22c3e6;
+    --calm: #22c3e6; --pressure: #f5a524; --var: #a78bfa; --red: #f43f5e; --demo: #f0abfc;
+    --state: var(--calm);
+    transition: --state 1.2s ease;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
-    padding: 16px; border-bottom: 1px solid var(--line); background: var(--card); }
-  h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
-  .pill { padding: 4px 12px; border-radius: 999px; color: #fff; font-weight: 600; font-size: 14px; }
-  .badge { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-  .demo { background: var(--demo); color: #fff; border: 0; }
-  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
-  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 12px; }
-  .wide { grid-column: 1 / -1; }
-  table { width: 100%; border-collapse: collapse; }
-  td { padding: 6px 0; border-bottom: 1px solid var(--line); }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  .muted { color: var(--muted); font-size: 13px; }
-  .ok { color: var(--calm); } .warn { color: var(--pressure); } .bad { color: var(--red); }
-  .feed { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
-  .feed li { padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .feed .tag { display: inline-block; min-width: 92px; font-weight: 600; }
-  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--card); color: var(--text); cursor: pointer; }
-  button.primary { background: var(--calm); border-color: var(--calm); color: #fff; }
-  button.danger { background: var(--red); border-color: var(--red); color: #fff; }
-  button:disabled { opacity: .5; cursor: default; }
-  .review { border: 2px solid var(--var); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  a { color: var(--var); }
-  .score { font-size: 40px; font-weight: 700; text-align: center; margin-top: -8px; font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    color: var(--text); background: var(--bg0);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Stadium backdrop: floodlights + a faint pitch, tinted by the state. */
+  .stadium { position: fixed; inset: 0; z-index: -1; overflow: hidden;
+    background:
+      radial-gradient(1200px 500px at 50% -10%, color-mix(in srgb, var(--state) 22%, transparent), transparent 70%),
+      radial-gradient(700px 400px at 8% 0%, rgba(120, 190, 255, .18), transparent 70%),
+      radial-gradient(700px 400px at 92% 0%, rgba(120, 190, 255, .18), transparent 70%),
+      linear-gradient(180deg, var(--bg1) 0%, var(--bg0) 55%, #03070f 100%); }
+  .stadium::before { content: ""; position: absolute; inset: 0;
+    background-image: repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 80px, transparent 80px 160px);
+    mask-image: linear-gradient(180deg, transparent 30%, #000 70%); }
+  .stadium::after { content: ""; position: absolute; left: 50%; top: 58%; width: 60vw; height: 60vw; translate: -50% 0;
+    border: 1px solid rgba(255,255,255,.04); border-radius: 50%; }
+
+  .app { max-width: 1480px; margin: 0 auto; padding: 18px 22px 28px; }
+
+  /* ── Liquid glass ── */
+  .glass { position: relative; border-radius: 22px; padding: 18px 20px; overflow: hidden;
+    background: linear-gradient(160deg, rgba(255,255,255,.09), rgba(255,255,255,.025) 40%, rgba(120,190,255,.04));
+    border: 1px solid var(--edge);
+    backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+    box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 -1px 0 rgba(0,0,0,.25), 0 20px 50px -20px rgba(0,0,0,.6); }
+  .glass::before { /* specular highlight */
+    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: radial-gradient(120% 60% at 15% 0%, rgba(255,255,255,.10), transparent 50%); }
+  .glass.lit { border-color: color-mix(in srgb, var(--state) 35%, var(--edge));
+    box-shadow: inset 0 1px 0 var(--glass-hi), 0 0 0 1px color-mix(in srgb, var(--state) 10%, transparent),
+      0 20px 60px -24px color-mix(in srgb, var(--state) 55%, transparent); }
+  .glass.lit::after { content: ""; position: absolute; left: 50%; top: 50%; width: 160%; aspect-ratio: 1; pointer-events: none;
+    translate: -50% -50%; border-radius: 50%; opacity: 0;
+    background: radial-gradient(circle, color-mix(in srgb, var(--state) 45%, transparent), transparent 60%); }
+  .glass.lit.radiate::after { animation: radiate 1.8s ease-out; }
+  @keyframes radiate { 0% { opacity: .95; transform: scale(.05); } 100% { opacity: 0; transform: scale(1.2); } }
+
+  h2 { margin: 0 0 14px; font-size: 11.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted);
+    display: flex; align-items: center; gap: 8px; }
+  h2 .sub { font-weight: 500; letter-spacing: .4px; text-transform: none; color: var(--faint); }
+  .muted { color: var(--muted); } .faint { color: var(--faint); font-size: 12px; }
+  a { color: #7fdcf5; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--edge); background: rgba(255,255,255,.05); color: var(--muted); white-space: nowrap; }
+  .chip.live { color: var(--text); }
+  .chip.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--state);
+    box-shadow: 0 0 8px var(--state); animation: pulse 1.6s infinite; }
+  .chip.demo { color: #2a0b2e; background: var(--demo); border-color: transparent; font-weight: 700; letter-spacing: .5px; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* ── Top bar: wordmark + state card · stats · meta ── */
+  .top { display: grid; grid-template-columns: auto 1fr auto; gap: 22px; align-items: center; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 6px; }
+  .mark { display: flex; flex-direction: column; align-items: flex-start; }
+  .tagline { margin: -2px 0 0 4px; font-size: 12.5px; letter-spacing: .6px; font-style: italic; color: #bfeefb;
+    text-shadow: 0 0 10px rgba(34,195,230,.75), 0 0 2px rgba(34,195,230,.9); white-space: nowrap; position: relative; }
+  .wordmark { height: 133px; width: auto; margin: -36px -10px -36px -40px; /* the glow is part of the mark: kept, allowed to spill */
+    user-select: none; pointer-events: none; }
+
+  /* State card: deals in, shows its meaning on the back, then pans out. Hover/focus shows the meaning. */
+  .scard-wrap { perspective: 900px; width: 236px; height: 92px; flex: none; cursor: help; outline: none; }
+  .scard { position: relative; width: 100%; height: 100%; transform-style: preserve-3d;
+    transition: transform .8s cubic-bezier(.2,.8,.2,1); }
+  .scard-wrap:is(:hover, :focus-visible) .scard:not(.busy) { transform: rotateY(180deg); }
+  .scard.reveal { transform: rotateY(180deg) scale(1.1); }
+  .scard.deal { animation: deal 1s cubic-bezier(.2,.8,.2,1) backwards; }
+  @keyframes deal {
+    0% { transform: translate(-40px, -18px) rotateZ(-14deg) rotateY(-110deg) scale(1.6); opacity: 0; filter: blur(8px); }
+    60% { opacity: 1; filter: blur(0); }
+  }
+  .face { position: absolute; inset: 0; border-radius: 16px; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; overflow: hidden;
+    background: linear-gradient(150deg, color-mix(in srgb, var(--state) 30%, #0b1a2e), #0b1a2e 75%);
+    border: 1px solid color-mix(in srgb, var(--state) 60%, transparent);
+    box-shadow: 0 0 30px -6px color-mix(in srgb, var(--state) 70%, transparent), inset 0 1px 0 rgba(255,255,255,.2); }
+  .face::after { /* glint sweep */
+    content: ""; position: absolute; inset: -50% auto -50% -60%; width: 40%; rotate: 20deg;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent); animation: glint 6s 1.2s infinite; }
+  @keyframes glint { 0%, 70% { translate: 0 0; } 100% { translate: 900% 0; } }
+  .face.back { transform: rotateY(180deg); font-size: 12px; line-height: 1.35; color: var(--text); align-items: center; }
+  .refcard { width: 34px; height: 48px; border-radius: 5px; flex: none; background: var(--state);
+    box-shadow: 0 0 18px var(--state), inset 0 1px 0 rgba(255,255,255,.5); display: grid; place-items: center; }
+  .refcard svg { width: 20px; height: 20px; }
+  .sname { font-size: 19px; font-weight: 750; letter-spacing: .2px; line-height: 1.1; }
+  .scode { font-size: 10.5px; letter-spacing: 1.6px; color: var(--muted); margin-top: 4px; text-transform: uppercase; }
+
+  .stats { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .stat { display: grid; justify-items: center; gap: 4px; min-width: 56px; cursor: default; }
+  .ring { position: relative; width: 54px; height: 54px; }
+  .ring svg { position: absolute; inset: 0; rotate: -90deg; }
+  .ring .v { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+  .stat .l { font-size: 9.5px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); text-align: center; }
+  .sq { width: 40px; height: 54px; border-radius: 7px; display: grid; place-items: center; font-weight: 800; font-size: 20px; color: #0b1220; }
+  .meta { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 300px; }
+  .meta .row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+  /* ── Grid (from the sketch): head · price · score · decision / pitch · report · rules ── */
+  .grid { display: grid; gap: 16px;
+    grid-template-columns: 300px minmax(0, 1fr) minmax(0, 1fr) 340px;
+    grid-template-areas:
+      "head  price price score"
+      "head  price price score"
+      "pitch pitch pitch decision"
+      "pitch pitch pitch report"
+      "pitch pitch pitch rules"; }
+  .a-head { grid-area: head; } .a-price { grid-area: price; } .a-score { grid-area: score; }
+  .a-decision { grid-area: decision; } .a-pitch { grid-area: pitch; } .a-report { grid-area: report; } .a-rules { grid-area: rules; }
+  @media (max-width: 1240px) {
+    .top { grid-template-columns: auto 1fr; } .stats { grid-column: 1 / -1; order: 3; } .meta { align-items: flex-end; }
+    .grid { grid-template-columns: 1fr 1fr; grid-template-areas: "head score" "head price" "pitch pitch" "decision report" "rules report"; }
+  }
+  @media (max-width: 760px) {
+    .top { grid-template-columns: 1fr; } .meta { align-items: flex-start; }
+    .grid { grid-template-columns: 1fr; grid-template-areas: "head" "pitch" "score" "price" "decision" "report" "rules"; }
+  }
+
+  /* ── Head: Virgil as a being ── */
+  .a-head { display: flex; flex-direction: column; align-items: center; padding-bottom: 14px; }
+  .head-stage { position: relative; width: 100%; display: grid; place-items: center; flex: 1; min-height: 300px; }
+  .head-stage::before { content: ""; position: absolute; width: 80%; aspect-ratio: 1; border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--state) 26%, transparent), transparent 65%);
+    animation: breathe 5s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scale(1.12); opacity: .7; } }
+  #head { position: relative; width: 236px; height: auto; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--state) 45%, transparent)); }
+  .head-name { font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--muted); }
+  .head-say { margin-top: 6px; text-align: center; font-size: 13px; min-height: 38px; color: var(--text); max-width: 250px; }
+
+  /* ── Price check ── */
+  .price-body { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; }
+  .src { display: grid; grid-template-columns: 10px 1fr auto; column-gap: 10px; row-gap: 1px; padding: 9px 0;
+    border-bottom: 1px solid rgba(255,255,255,.07); align-items: baseline; }
+  .src:last-of-type { border-bottom: 0; }
+  .src .dot { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
+  .src .n { font-weight: 600; } .src .p { font-weight: 700; font-size: 15px; text-align: right; }
+  .src .r, .src .ag { grid-column: 2; font-size: 11.5px; color: var(--faint); }
+  .src .ag { grid-column: 3; text-align: right; }
+  .gapline { margin-top: 10px; font-size: 13px; }
+
+  /* ── Score ── */
+  .score-big { text-align: center; font-size: 44px; font-weight: 800; letter-spacing: -1px; margin-top: -26px;
+    text-shadow: 0 0 24px color-mix(in srgb, var(--state) 60%, transparent); }
+  .score-sub { text-align: center; color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+  #needle { transition: transform 1.4s cubic-bezier(.3,1.3,.5,1); transform-origin: 140px 140px; }
+  .bars { display: grid; gap: 9px; }
+  .bar { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center; font-size: 12px; }
+  .bar .k { color: var(--muted); font-size: 10.5px; letter-spacing: 1px; text-transform: uppercase; }
+  .track { height: 16px; border-radius: 4px; background: rgba(255,255,255,.07); overflow: hidden; position: relative; }
+  .fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, rgba(255,255,255,.55), rgba(255,255,255,.85));
+    transition: width 1s ease; }
+  .fill.warn { background: linear-gradient(90deg, #f5a524aa, #f5a524); }
+
+  /* ── Decision ── */
+  .verdict { font-size: 24px; font-weight: 800; letter-spacing: .5px; }
+  .verdict-why { color: var(--muted); margin: 2px 0 10px; }
+  .alerts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .alerts .chip { color: #ffd28a; border-color: #f5a52455; background: #f5a5241a; }
+
+  /* ── Pitch ── */
+  .a-pitch { padding-bottom: 14px; }
+  .pitch-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .pitch-head h2 { margin: 0; }
+  .tabs { display: flex; border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; }
+  .tabs button { font: inherit; font-size: 12px; padding: 6px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+  .tabs button + button { border-left: 1px solid var(--edge); }
+  .tabs button:hover { color: var(--text); background: rgba(255,255,255,.06); }
+  .pitch-wrap { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255,255,255,.08);
+    background: linear-gradient(180deg, rgba(20,70,110,.45), rgba(8,30,55,.6)); }
+  #pitch { display: block; width: 100%; height: auto; }
+  .commentary { position: absolute; left: 14px; right: 14px; top: 12px; display: flex; justify-content: space-between; gap: 10px; pointer-events: none; }
+  .comm { padding: 6px 12px; border-radius: 10px; font-size: 13px; background: rgba(4,12,24,.55); backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.1); max-width: 72%; }
+  .comm b { color: var(--state); }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; font-size: 12px; color: var(--muted); align-items: center; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .flash { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--state) 40%, transparent), transparent 60%); }
+  .flash.on { animation: radiate 1.8s ease-out; }
+
+  /* VAR Review: a glass VAR monitor over the pitch */
+  .review { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(4,10,22,.55);
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  .review[hidden] { display: none; }
+  .monitor { width: min(460px, 90%); border-radius: 18px; padding: 18px 20px; text-align: center;
+    background: linear-gradient(160deg, rgba(167,139,250,.25), rgba(11,26,46,.9)); border: 1px solid #a78bfa88;
+    box-shadow: 0 0 60px -10px #a78bfa; }
+  .monitor .t { font-size: 12px; letter-spacing: 3px; font-weight: 800; color: #d8ccff; }
+  .monitor p { margin: 10px 0 14px; }
+  .btn { font: inherit; font-weight: 650; padding: 9px 18px; border-radius: 12px; cursor: pointer; color: var(--text);
+    border: 1px solid var(--edge); background: rgba(255,255,255,.08); }
+  .btn:hover { background: rgba(255,255,255,.14); }
+  .btn.ok { background: #22c3e633; border-color: #22c3e6; } .btn.no { background: #f43f5e33; border-color: #f43f5e; }
+  .btn:disabled { opacity: .45; cursor: default; }
+
+  /* ── Match Report ── */
+  .feed { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow: auto; scrollbar-width: thin; }
+  .feed li { padding: 10px 0 10px 14px; border-bottom: 1px solid rgba(255,255,255,.06); position: relative; font-size: 13px; }
+  .feed li::before { content: ""; position: absolute; left: 0; top: 15px; width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--muted)); box-shadow: 0 0 8px var(--c); }
+  .feed .tag { font-weight: 700; margin-right: 6px; }
+  .feed .when { font-size: 11px; color: var(--faint); }
+
+  /* ── Rules ── */
+  .rule { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; }
+  .rule:last-of-type { border-bottom: 0; } .rule b { font-weight: 650; }
+  .drills { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--edge); }
+  .drills .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .drills .btn { padding: 6px 10px; font-size: 12px; }
+
+  #tip { position: fixed; z-index: 10; pointer-events: none; padding: 8px 10px; border-radius: 10px; font-size: 12px; max-width: 260px;
+    background: rgba(6,16,30,.92); border: 1px solid var(--edge); box-shadow: 0 10px 30px rgba(0,0,0,.5); opacity: 0; transition: opacity .12s; }
+  #tip.on { opacity: 1; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <div class="row"><h1>VIRGIL</h1><span id="state" class="pill" style="background:var(--muted)">waiting…</span>
-    <span id="demo" class="badge demo" hidden>DEMO DRILL ACTIVE</span></div>
-  <div class="row"><span id="wallet" class="badge">wallet —</span><span id="mode" class="badge">—</span>
-    <span id="updated" class="muted"></span></div>
+<div class="stadium" aria-hidden="true"></div>
+<div class="app">
+
+<header class="top">
+  <div class="brand">
+    <div class="mark">
+      <img class="wordmark" src="/assets/virgil-wordmark.png" alt="Virgil">
+      <div class="tagline">Your Loan's last line of defence.</div>
+    </div>
+    <div class="scard-wrap" tabindex="0" aria-live="polite" aria-label="Virgil's current state — hover for its meaning">
+      <div class="scard" id="scard">
+        <div class="face front">
+          <div class="refcard" id="scardIcon"></div>
+          <div><div class="sname" id="scardName">Warming up</div><div class="scode" id="scardCode">waiting for first check</div></div>
+        </div>
+        <div class="face back" id="scardBack">Waiting for Virgil's first check.</div>
+      </div>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="meta">
+    <div class="row"><span class="chip demo" id="demo" hidden>DEMO DRILL</span><span class="chip live" id="mode">—</span></div>
+    <div class="row"><span class="chip" id="wallet">wallet —</span><span class="chip" id="updated">connecting…</span></div>
+  </div>
 </header>
 
-<main>
-  <section class="card" id="reviewCard" hidden>
-    <h2>VAR Review — Virgil asks for your approval</h2>
-    <p id="reviewText"></p>
-    <div class="row">
-      <button class="primary" id="approve">Approve</button>
-      <button class="danger" id="reject">Reject</button>
-      <span id="reviewTimer" class="muted"></span>
+<main class="grid">
+  <!-- Virgil, the being -->
+  <section class="glass lit a-head" id="pHead">
+    <div class="head-stage"><canvas id="head" width="344" height="473" aria-label="Virgil"></canvas></div>
+    <div class="head-name">Virgil · AI defender</div>
+    <div class="head-say" id="say">—</div>
+  </section>
+
+  <!-- Price check -->
+  <section class="glass a-price">
+    <h2>Price check <span class="sub">three witnesses, one price</span></h2>
+    <div class="price-body">
+      <svg id="radar" viewBox="-80 -16 420 280" width="100%" role="img" aria-label="Price agreement triangle"></svg>
+      <div id="sources"></div>
     </div>
-    <p class="muted">No answer before it expires = no action. Virgil re-checks before acting.</p>
+    <div class="gapline" id="gap">—</div>
+    <div class="faint" id="reasons"></div>
   </section>
 
-  <section class="card">
-    <h2>Backline Score</h2>
-    <svg viewBox="0 0 220 120" width="100%" aria-label="score gauge">
-      <path d="M20 110 A90 90 0 0 1 200 110" fill="none" stroke="var(--line)" stroke-width="14"/>
-      <g id="bands"></g>
-      <line id="needle" x1="110" y1="110" x2="110" y2="30" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="110" cy="110" r="5" fill="var(--text)"/>
+  <!-- Backline score -->
+  <section class="glass lit a-score" id="pScore">
+    <h2>Backline score <span class="sub">loan health</span></h2>
+    <svg viewBox="0 0 280 156" width="100%" role="img" aria-label="Health score gauge">
+      <g id="bands"></g><g id="ticks"></g>
+      <g id="needle"><line x1="140" y1="140" x2="140" y2="48" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/></g>
+      <circle cx="140" cy="140" r="6" fill="var(--text)"/>
     </svg>
-    <div class="score" id="score">—</div>
-    <p class="muted" style="text-align:center" id="scoreSub">pool score · reference —</p>
-    <p style="text-align:center" id="bench" class="muted"></p>
+    <div class="score-big" id="score">—</div>
+    <div class="score-sub" id="scoreSub">—</div>
+    <div class="bars" id="bars"></div>
   </section>
 
-  <section class="card">
-    <h2>Price check</h2>
-    <table>
-      <tr><td>Chainlink <span class="muted">(pool trusts)</span></td><td class="num" id="pChain">—</td><td class="num muted" id="aChain"></td></tr>
-      <tr><td>SaucerSwap <span class="muted">(reference)</span></td><td class="num" id="pSauce">—</td><td class="num muted" id="aSauce"></td></tr>
-      <tr><td>Supra <span class="muted">(coarse check)</span></td><td class="num" id="pSupra">—</td><td class="num muted" id="aSupra"></td></tr>
-    </table>
-    <p id="gap" class="muted">Gap —</p>
-    <p id="reasons" class="muted"></p>
+  <!-- The pitch: where the action happens -->
+  <section class="glass lit a-pitch" id="pPitch">
+    <div class="pitch-head">
+      <h2>The pitch <span class="sub" id="pitchSub">live · the ball is your health score</span></h2>
+      <div class="tabs"><button id="replay" title="Replay Virgil's last rescue">↺ Replay last play</button></div>
+    </div>
+    <div class="pitch-wrap">
+      <svg id="pitch" viewBox="0 0 1000 600" role="img" aria-label="Live pitch view of Virgil defending the loan"></svg>
+      <div class="flash" id="flash"></div>
+      <div class="commentary"><div class="comm" id="comm">Kick-off: waiting for Virgil…</div><div class="comm" id="clock" style="text-align:right">—</div></div>
+      <div class="review" id="review" hidden>
+        <div class="monitor" role="dialog" aria-label="VAR Review">
+          <div class="t">▣ VAR REVIEW</div>
+          <p id="reviewText"></p>
+          <div style="display:flex;gap:10px;justify-content:center">
+            <button class="btn ok" id="approve">Approve</button><button class="btn no" id="reject">Reject</button>
+          </div>
+          <p class="faint" id="reviewTimer" style="margin:10px 0 0"></p>
+          <p class="faint" style="margin:4px 0 0">No answer before it expires = no action. Virgil re-checks before acting.</p>
+        </div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--state);box-shadow:0 0 8px var(--state)"></i>Virgil's backline</span>
+      <span><i style="background:#e8f3fb"></i>The market</span>
+      <span><i style="background:#ffd25a"></i>Ball = health score</span>
+      <span>Goal line = liquidation (1.0) · dashed lines = 1.1 / 1.3 / 1.5</span>
+    </div>
   </section>
 
-  <section class="card">
+  <!-- Latest decision -->
+  <section class="glass a-decision">
     <h2>Latest decision</h2>
-    <p id="decision">—</p>
-    <p id="action" class="muted"></p>
-    <p id="alerts" class="warn"></p>
+    <div class="verdict" id="decision">—</div>
+    <div class="verdict-why" id="decisionWhy"></div>
+    <div id="action" class="muted"></div>
+    <div class="alerts" id="alerts"></div>
   </section>
 
-  <section class="card wide">
-    <h2>Match Report <span class="muted" id="topic"></span></h2>
+  <!-- Match Report -->
+  <section class="glass a-report">
+    <h2>Match report <span class="sub" id="topic"></span></h2>
     <ul class="feed" id="feed"><li class="muted">loading from Hedera…</li></ul>
   </section>
 
-  <section class="card">
-    <h2>Discipline Rules</h2>
-    <table id="rules"></table>
-    <p class="muted">Read-only. Limits change only by the owner (SPEC §18.2).</p>
-  </section>
-
-  <section class="card" id="drillCard" hidden>
-    <h2>Demo drills (owner · testnet tx)</h2>
-    <p class="muted">Fakes the pool's price via the oracle adapter. Always labelled DEMO.</p>
-    <div class="row">
-      <button data-mode="NORMAL">Normal</button>
-      <button data-mode="WRONG_PRICE" data-param="-500">−5% fake (B, F)</button>
-      <button data-mode="ZERO">Zero price (C)</button>
-      <button data-mode="STALE" data-param="10800">Stale 3 h (C)</button>
+  <!-- Discipline rules + drills -->
+  <section class="glass a-rules">
+    <h2>Discipline rules <span class="sub">read-only · owner sets</span></h2>
+    <div id="rules"></div>
+    <div class="drills" id="drillCard" hidden>
+      <h2 style="margin:0">Demo drills <span class="sub">owner · testnet tx · always labelled DEMO</span></h2>
+      <div class="row">
+        <button class="btn" data-mode="NORMAL">Normal</button>
+        <button class="btn" data-mode="WRONG_PRICE" data-param="-500">−5% fake</button>
+        <button class="btn" data-mode="ZERO">Zero price</button>
+        <button class="btn" data-mode="STALE" data-param="10800">Stale 3 h</button>
+      </div>
+      <div class="faint" id="drillMsg">Current: —</div>
     </div>
-    <p id="drillMsg" class="muted">Current: —</p>
   </section>
 </main>
+</div>
+<div id="tip" role="tooltip"></div>
 
 <script>
 // ── helpers ──────────────────────────────────────────────────────────
@@ -129,94 +368,493 @@ const MAX = 2n ** 256n - 1n;
 const n18 = (x) => { const b = big(x); return b === null ? null : Number(b) / 1e18; };
 const usd = (x, d = 6) => (x == null ? "—" : "$" + x.toFixed(d));
 const age = (s) => (s == null ? "" : s < 90 ? `${s}s old` : s < 5400 ? `${Math.round(s / 60)} min old` : `${(s / 3600).toFixed(1)} h old`);
-const BRAND = {
-  CALM: ["Holding the Line", "var(--calm)"], REAL_DROP: ["Under Pressure", "var(--pressure)"],
-  SUSPICIOUS: ["VAR Check", "var(--var)"], FROZEN: ["Red Card", "var(--red)"],
-};
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Virgil": "1" },
   body: JSON.stringify(body) }).then((r) => r.json());
+const NS = "http://www.w3.org/2000/svg";
+const svgEl = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent?.appendChild(e); return e; };
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Gauge: scores 0.8 → 2.0 across the half circle.
-const LO = 0.8, HI = 2.0;
-const angle = (s) => Math.PI * (1 - (Math.min(Math.max(s, LO), HI) - LO) / (HI - LO));
-const pt = (s, r) => [110 + r * Math.cos(angle(s)), 110 - r * Math.sin(angle(s))];
-function arc(a, b, color) {
-  const [x1, y1] = pt(a, 90), [x2, y2] = pt(b, 90);
-  return `<path d="M${x1} ${y1} A90 90 0 0 1 ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="14"/>`;
+// ── States: name, colour, icon, meaning ───────────────────────────────
+const ICON = {
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="#0b1220" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" fill="#0b1220"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
+  screen: '<svg viewBox="0 0 24 24" fill="none" stroke="#0b1220" stroke-width="2.4"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/></svg>',
+  whistle: '<svg viewBox="0 0 24 24" fill="none" stroke="#0b1220" stroke-width="2.6" stroke-linecap="round"><path d="M12 7v6M12 17v.5"/></svg>',
+  wait: '<svg viewBox="0 0 24 24" fill="none" stroke="#0b1220" stroke-width="2.4"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+};
+const STATES = {
+  CALM: { name: "Holding the Line", color: "#22c3e6", icon: "shield",
+    meaning: "Prices agree and your loan is healthy. Virgil holds the line and watches — no action needed." },
+  REAL_DROP: { name: "Under Pressure", color: "#f5a524", icon: "bolt",
+    meaning: "The price really dropped (all witnesses agree) and health is below 1.3. Virgil brings collateral off the Bench, then Drops Deep if needed." },
+  SUSPICIOUS: { name: "VAR Check", color: "#a78bfa", icon: "screen",
+    meaning: "The witnesses disagree or one is missing. Virgil never sells here: it asks you first, unless health falls below 1.1." },
+  FROZEN: { name: "Red Card", color: "#f43f5e", icon: "whistle",
+    meaning: "The pool's price looks broken (zero, stale or way off). Virgil stops itself until 3 good checks in a row. Your loan is not frozen." },
+  WAIT: { name: "Warming up", color: "#22c3e6", icon: "wait", meaning: "Waiting for Virgil's first check." },
+};
+const stOf = (s) => STATES[s] ?? STATES.WAIT;
+
+// ── Tooltip ──────────────────────────────────────────────────────────
+const tip = $("tip");
+document.addEventListener("mousemove", (e) => {
+  const t = e.target.closest?.("[data-tip]");
+  if (!t) { tip.classList.remove("on"); return; }
+  tip.innerHTML = t.getAttribute("data-tip");
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - 280) + "px"; tip.style.top = e.clientY + 14 + "px";
+  tip.classList.add("on");
+});
+
+// ── State card: deal → meaning → pan out ───────────────────────────────
+let cardTimers = [];
+function presentCard(key, extra) {
+  const s = stOf(key), card = $("scard");
+  $("scardIcon").innerHTML = ICON[s.icon]; $("scardName").textContent = s.name;
+  $("scardCode").textContent = key && key !== "WAIT" ? `state · ${key}` : "waiting for first check";
+  $("scardBack").innerHTML = `<div><b>${s.name}.</b> ${esc(s.meaning)}${extra ? `<div class="faint" style="margin-top:4px">${esc(extra)}</div>` : ""}</div>`;
+  cardTimers.forEach(clearTimeout); cardTimers = [];
+  if (reduced) return;
+  card.classList.remove("deal", "reveal"); void card.offsetWidth;
+  card.classList.add("deal", "busy");
+  cardTimers.push(setTimeout(() => { card.classList.remove("deal"); card.classList.add("reveal"); }, 1300));
+  cardTimers.push(setTimeout(() => card.classList.remove("reveal"), 4800));          // pan out
+  cardTimers.push(setTimeout(() => card.classList.remove("busy"), 5700));
 }
-$("bands").innerHTML = arc(0.8, 1.0, "var(--red)") + arc(1.0, 1.1, "#f87171") + arc(1.1, 1.3, "var(--pressure)") +
-  arc(1.3, 1.5, "#facc15") + arc(1.5, 2.0, "var(--calm)");
 
-// ── status ───────────────────────────────────────────────────────────
-let currentReview = null;
+// ── Head: black → light radiates from the middle → breathes, tinted by state ─
+const head = { img: new Image(), meta: null, frame: 0, mode: "reveal", dir: 1, last: 0, color: null };
+const hc = $("head"), hx = hc.getContext("2d");
+const off = document.createElement("canvas"), ox = off.getContext("2d", { willReadFrequently: true });
+fetch("/assets/head-sprite.json").then((r) => r.json()).then((m) => { head.meta = m; hc.width = off.width = m.w; hc.height = off.height = m.h; head.img.src = "/assets/head-sprite.webp"; });
+function wakeHead(color) { head.color = color; head.frame = 0; head.mode = "reveal"; head.dir = 1; }
+function drawHead(t) {
+  const m = head.meta;
+  if (m && head.img.complete && head.img.naturalWidth) {
+    if (t - head.last >= m.frameMs) {
+      head.last = t;
+      const peakLo = Math.floor(m.frames * 0.55), top = m.frames - 1;
+      if (reduced) head.frame = top;
+      else if (head.mode === "reveal") { head.frame++; if (head.frame >= top) { head.frame = top; head.mode = "breathe"; head.dir = -1; } }
+      else { head.frame += head.dir; if (head.frame <= peakLo || head.frame >= top) head.dir *= -1; }
+      const f = head.frame, sx = (f % m.cols) * m.w, sy = Math.floor(f / m.cols) * m.h;
+      ox.globalCompositeOperation = "source-over";
+      ox.drawImage(head.img, sx, sy, m.w, m.h, 0, 0, m.w, m.h);
+      if (head.color) { // recolour, keeping the light: black stays black
+        ox.globalCompositeOperation = "color"; ox.fillStyle = head.color; ox.fillRect(0, 0, m.w, m.h);
+        ox.globalCompositeOperation = "lighter"; ox.globalAlpha = .15; ox.drawImage(head.img, sx, sy, m.w, m.h, 0, 0, m.w, m.h); ox.globalAlpha = 1;
+      }
+      // Black → transparent: light becomes opacity, so the head floats on the glass.
+      const img = ox.getImageData(0, 0, m.w, m.h), d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const a = Math.min(255, Math.max(d[i], d[i + 1], d[i + 2]) * 1.2);
+        if (a < 3) { d[i + 3] = 0; continue; }
+        const k = 255 / a; d[i] = Math.min(255, d[i] * k); d[i + 1] = Math.min(255, d[i + 1] * k); d[i + 2] = Math.min(255, d[i + 2] * k); d[i + 3] = a;
+      }
+      hx.putImageData(img, 0, 0);
+    }
+  }
+}
+
+// ── Light radiates through a few panels on a state change ─────────────
+function radiate() {
+  for (const id of ["pHead", "pScore", "pPitch"]) { const el = $(id); el.classList.remove("radiate"); void el.offsetWidth; el.classList.add("radiate"); }
+  const f = $("flash"); f.classList.remove("on"); void f.offsetWidth; f.classList.add("on");
+}
+
+// ── Gauge (0.8 → 2.0) ────────────────────────────────────────────────
+const LO = 0.8, HI = 2.0, GC = 140, GR = 110;
+const ang = (s) => Math.PI * (1 - (clamp(s, LO, HI) - LO) / (HI - LO));
+const gpt = (s, r) => [GC + r * Math.cos(ang(s)), GC - r * Math.sin(ang(s))];
+(function buildGauge() {
+  const seg = (a, b, color, label) => {
+    const [x1, y1] = gpt(a + .006, GR), [x2, y2] = gpt(b - .006, GR);
+    return `<path d="M${x1} ${y1} A${GR} ${GR} 0 0 1 ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="14" stroke-linecap="butt" data-tip="${label}"/>`;
+  };
+  $("bands").innerHTML =
+    seg(0.8, 1.0, "#f43f5e", "Below 1.0 — liquidation") + seg(1.0, 1.1, "#fb7185", "1.0–1.1 — Emergency: Virgil acts without asking") +
+    seg(1.1, 1.3, "#f5a524", "1.1–1.3 — Act: rescue zone") + seg(1.3, 1.5, "#fde68a", "1.3–1.5 — Watch: checks every 20 s") +
+    seg(1.5, 2.0, "#22c3e6", "Above 1.5 — Holding the line");
+  $("ticks").innerHTML = [1.0, 1.1, 1.3, 1.5, 2.0].map((s) => {
+    const [x, y] = gpt(s, GR - 22); return `<text x="${x}" y="${y + 4}" fill="#8fa6bb" font-size="10" text-anchor="middle">${s.toFixed(1)}</text>`;
+  }).join("");
+})();
+
+// ── Stat rings (top bar) ─────────────────────────────────────────────
+function ring(value, frac, label, tipText, color = "#e8f3fb") {
+  const C = 2 * Math.PI * 25, f = frac == null ? 0 : clamp(frac, 0, 1);
+  return `<div class="stat" data-tip="${esc(tipText)}"><div class="ring"><svg viewBox="0 0 58 58">
+    <circle cx="29" cy="29" r="25" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.12)" stroke-width="3"/>
+    <circle cx="29" cy="29" r="25" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"
+      stroke-dasharray="${C * f} ${C}" style="transition:stroke-dasharray 1s ease"/></svg>
+    <div class="v">${value}</div></div><div class="l">${label}</div></div>`;
+}
+const square = (n, label, bg, tipText) => `<div class="stat" data-tip="${esc(tipText)}"><div class="sq" style="background:${bg};box-shadow:0 0 18px ${bg}88">${n}</div><div class="l">${label}</div></div>`;
+let feedCounts = { rescues: 0, vars: 0, reds: 0, n: 0 };
+let lastWallet = null;
+function renderStats(w) {
+  const v = w?.verdict ?? {}, L = w?.loan ?? {};
+  const sc = big(v.score), score = sc === null || sc === MAX ? null : Number(sc) / 1e18;
+  const gap = v.gapBps == null ? null : Number(big(v.gapBps)) / 100;
+  const debt = L.ok ? Number(big(L.debtUsdc)) / 1e6 : null, avail = L.ok ? Number(big(L.availableBorrowUsdc ?? "n:0")) / 1e6 : null;
+  const benchH = L.ok ? Number(big(L.benchTinybars ?? "n:0")) / 1e8 : null, price = n18(L.poolPrice);
+  const recH = price && debt ? (0.75 * debt) / price : null;
+  const coll = L.ok ? n18(L.collateralUsd) : null;
+  const sColor = stOf(v.state).color;
+  $("stats").innerHTML =
+    ring(score == null ? (sc === MAX ? "∞" : "—") : score.toFixed(2), score == null ? 1 : score / 2, "Health", "Health score (pool price). Liquidation at 1.0.", sColor) +
+    ring(gap == null ? "—" : gap.toFixed(1) + "%", gap == null ? 0 : gap / 10, "Price gap", "Gap between Chainlink (what the pool trusts) and SaucerSwap. Agree ≤ 2%, Red Card > 10%.") +
+    ring(benchH == null ? "—" : Math.round(benchH), recH ? benchH / recH : null, "Bench HBAR", `The Bench: your prepaid rescue buffer.${recH ? ` Recommended ≥ ${Math.ceil(recH)} HBAR.` : ""}`) +
+    ring(coll == null ? "—" : "$" + coll.toFixed(1), null, "Collateral", "Collateral value at the pool price.") +
+    ring(debt == null ? "—" : "$" + debt.toFixed(1), debt != null && debt + avail > 0 ? debt / (debt + avail) : null, "Debt", "USDC debt. Ring = share of your borrow limit used.") +
+    ring(feedCounts.rescues, feedCounts.n ? feedCounts.rescues / feedCounts.n : 0, "Rescues", `Rescues in the last ${feedCounts.n} Match Reports.`) +
+    square(feedCounts.vars, "VAR", "#a78bfa", `VAR Checks in the last ${feedCounts.n} Match Reports.`) +
+    square(feedCounts.reds, "Red", "#f43f5e", `Red Cards in the last ${feedCounts.n} Match Reports.`);
+}
+
+// ── Price radar: each witness vs SaucerSwap. Inside the band = agree (±2%). ──
+const RC = [130, 128], R0 = 70, RK = 42; // radius at reference, ±10% → ±RK
+const rOf = (dev) => R0 + clamp(dev / 0.10, -1.2, 1.2) * RK;
+const SRC = [
+  { key: "protocol", name: "Chainlink", role: "what the pool trusts", a: -90, color: "#22c3e6" },
+  { key: "reference", name: "SaucerSwap", role: "reference", a: 30, color: "#e8f3fb" },
+  { key: "supra", name: "Supra", role: "coarse check", a: 150, color: "#ffd25a" },
+];
+const polar = (a, r) => [RC[0] + r * Math.cos(a * Math.PI / 180), RC[1] + r * Math.sin(a * Math.PI / 180)];
+function renderPrices(p, v) {
+  const ref = p.reference?.ok ? n18(p.reference.price) : null;
+  const pts = SRC.map((s) => { const r = p[s.key]; const val = r?.ok ? n18(r.price) : null;
+    return { ...s, ok: !!r?.ok, val, dev: val != null && ref ? val / ref - 1 : null, ageS: r?.ok ? Number(big(r.ageSec)) : null, err: r?.error }; });
+  const band = (d) => `M${RC[0] - rOf(d)} ${RC[1]} a${rOf(d)} ${rOf(d)} 0 1 0 ${2 * rOf(d)} 0 a${rOf(d)} ${rOf(d)} 0 1 0 ${-2 * rOf(d)} 0`;
+  let s = `<path d="${band(0.02)} ${band(-0.02)}" fill-rule="evenodd" fill="rgba(34,195,230,.10)" data-tip="Agreement band: within ±2% of SaucerSwap"/>`;
+  for (const d of [-0.1, 0, 0.1]) s += `<circle cx="${RC[0]}" cy="${RC[1]}" r="${rOf(d)}" fill="none" stroke="rgba(255,255,255,${d ? .09 : .2})" ${d ? 'stroke-dasharray="3 4"' : ""}/>`;
+  for (const p0 of pts) { const [x, y] = polar(p0.a, R0 + RK * 1.25); s += `<line x1="${RC[0]}" y1="${RC[1]}" x2="${x}" y2="${y}" stroke="rgba(255,255,255,.1)"/>`; }
+  const okPts = pts.filter((q) => q.dev != null);
+  if (okPts.length >= 2) {
+    const poly = okPts.map((q) => polar(q.a, rOf(q.dev)).join(",")).join(" ");
+    s += `<polygon points="${poly}" fill="color-mix(in srgb, var(--state) 22%, transparent)" stroke="var(--state)" stroke-width="2" stroke-linejoin="round"/>`;
+  }
+  for (const q of pts) {
+    const [lx, ly] = polar(q.a, R0 + RK * 1.25 + 6);
+    const anchor = Math.abs(Math.cos(q.a * Math.PI / 180)) < .2 ? "middle" : Math.cos(q.a * Math.PI / 180) > 0 ? "start" : "end";
+    s += `<text x="${lx}" y="${q.a === -90 ? ly - 2 : ly + 12}" font-size="10.5" font-weight="700" letter-spacing="1" fill="#8fa6bb" text-anchor="${anchor}">${q.name.toUpperCase()}</text>`;
+    if (q.dev == null) continue;
+    const [x, y] = polar(q.a, rOf(q.dev));
+    const t = `<b>${q.name}</b> (${q.role})<br>$${q.val.toFixed(6)} · ${age(q.ageS)}<br>${q.key === "reference" ? "the yardstick" : (q.dev >= 0 ? "+" : "") + (q.dev * 100).toFixed(2) + "% vs SaucerSwap"}`;
+    s += `<circle cx="${x}" cy="${y}" r="14" fill="transparent" data-tip="${esc(t)}"/><circle cx="${x}" cy="${y}" r="6" fill="${q.color}" stroke="#0b1a2e" stroke-width="2" pointer-events="none"/>`;
+  }
+  $("radar").innerHTML = s;
+  $("sources").innerHTML = pts.map((q) => `<div class="src"><span class="dot" style="background:${q.color}"></span><span class="n">${q.name}</span>
+    <span class="p" style="${q.ok ? "" : "color:#fb7185"}">${q.ok ? "$" + q.val.toFixed(6) : "unavailable"}</span>
+    <span class="r">${q.role}</span><span class="ag">${q.ok ? age(q.ageS) : esc((q.err ?? "").slice(0, 32))}</span></div>`).join("");
+  const gap = v.gapBps == null ? null : Number(big(v.gapBps)) / 100;
+  $("gap").innerHTML = gap == null ? "Gap: can't measure (reference unavailable)"
+    : `Gap <b>${gap.toFixed(2)}%</b> — ` + (gap <= 2 ? '<span style="color:#22c3e6">agree (≤ 2%)</span>' : gap <= 10 ? '<span style="color:#a78bfa">VAR Check (2–10%)</span>' : '<span style="color:#f43f5e">Red Card (> 10%)</span>');
+  $("reasons").textContent = (v.reasons ?? []).length ? "Codes: " + v.reasons.join(", ") : "";
+}
+
+// ════════════════════════════════════════════════════════════════════
+// THE PITCH — Virgil defends the LEFT goal (the goal line = liquidation, score 1.0).
+// The ball sits at your health score; the market attacks; Virgil's backline holds the 1.3 line.
+// ════════════════════════════════════════════════════════════════════
+const P = { x0: 40, x1: 960, y0: 40, y1: 520, cy: 280 };
+const SX = (s) => P.x0 + 6 + (clamp(s, 1.0, 2.2) - 1.0) / 1.2 * (P.x1 - P.x0 - 12);
+const pitch = $("pitch");
+const G = {};
+(function buildPitch() {
+  const L = { fill: "none", stroke: "rgba(255,255,255,.32)", "stroke-width": 2 };
+  const defs = svgEl("defs", {}, pitch);
+  defs.innerHTML = `<radialGradient id="turf" cx="50%" cy="45%" r="70%"><stop offset="0" stop-color="#1c5a86" stop-opacity=".55"/><stop offset="1" stop-color="#06203a" stop-opacity=".2"/></radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="danger" x1="0" x2="1"><stop offset="0" stop-color="#f43f5e" stop-opacity=".28"/><stop offset="1" stop-color="#f43f5e" stop-opacity="0"/></linearGradient>`;
+  svgEl("rect", { x: P.x0, y: P.y0, width: P.x1 - P.x0, height: P.y1 - P.y0, fill: "url(#turf)" }, pitch);
+  for (let i = 0; i < 10; i++) if (i % 2) svgEl("rect", { x: P.x0 + i * 92, y: P.y0, width: 92, height: P.y1 - P.y0, fill: "rgba(255,255,255,.025)" }, pitch);
+  G.danger = svgEl("rect", { x: P.x0, y: P.y0, width: SX(1.1) - P.x0, height: P.y1 - P.y0, fill: "url(#danger)" }, pitch);
+  svgEl("rect", { x: P.x0, y: P.y0, width: P.x1 - P.x0, height: P.y1 - P.y0, ...L }, pitch);
+  svgEl("line", { x1: 500, y1: P.y0, x2: 500, y2: P.y1, ...L }, pitch);
+  svgEl("circle", { cx: 500, cy: P.cy, r: 62, ...L }, pitch);
+  svgEl("circle", { cx: 500, cy: P.cy, r: 3, fill: "rgba(255,255,255,.4)" }, pitch);
+  for (const side of [0, 1]) {
+    const x = side ? P.x1 : P.x0, d = side ? -1 : 1;
+    svgEl("path", { d: `M${x} ${P.cy - 130} h${d * 120} v260 h${-d * 120}`, ...L }, pitch);
+    svgEl("path", { d: `M${x} ${P.cy - 58} h${d * 46} v116 h${-d * 46}`, ...L }, pitch);
+    svgEl("path", { d: `M${x + d * 120} ${P.cy - 44} a62 62 0 0 ${side ? 0 : 1} 0 88`, ...L }, pitch);
+    svgEl("rect", { x: side ? x : x - 14, y: P.cy - 34, width: 14, height: 68, fill: side ? "rgba(255,255,255,.06)" : "rgba(244,63,94,.18)", stroke: "rgba(255,255,255,.35)" }, pitch);
+  }
+  const goalLbl = svgEl("text", { x: 16, y: P.cy, fill: "#fb7185", "font-size": 10.5, "font-weight": 700, "letter-spacing": 1.5,
+    "text-anchor": "middle", "dominant-baseline": "middle", transform: `rotate(-90 16 ${P.cy})` }, pitch);
+  goalLbl.textContent = "YOUR LOAN · LIQUIDATION 1.0";
+  // Thresholds the rules care about.
+  for (const [s, lbl] of [[1.1, "1.1 EMERGENCY"], [1.3, "1.3 BACKLINE"], [1.5, "1.5 HOLDING"]]) {
+    svgEl("line", { x1: SX(s), y1: P.y0, x2: SX(s), y2: P.y1, stroke: "rgba(255,255,255,.18)", "stroke-dasharray": "4 8" }, pitch);
+    const t = svgEl("text", { x: SX(s) + 5, y: P.y1 - 10, fill: "rgba(232,243,251,.5)", "font-size": 10, "letter-spacing": 1 }, pitch);
+    t.textContent = lbl;
+  }
+  // The Bench, on the touchline.
+  G.bench = svgEl("g", { transform: `translate(${SX(1.15) - 70} ${P.y1 + 14})` }, pitch);
+  svgEl("rect", { width: 236, height: 38, rx: 10, fill: "rgba(255,255,255,.06)", stroke: "rgba(255,255,255,.22)" }, G.bench);
+  G.benchText = svgEl("text", { x: 12, y: 24, fill: "#e8f3fb", "font-size": 12, "font-weight": 600 }, G.bench);
+  G.benchText.textContent = "THE BENCH · —";
+  G.benchDots = svgEl("g", { transform: "translate(186 19)" }, G.bench);
+
+  G.trails = svgEl("g", {}, pitch);         // pass lines, run lines
+  G.layer = svgEl("g", {}, pitch);          // players
+  G.top = svgEl("g", {}, pitch);            // VAR monitor, red card, demo banner (per state)
+  G.fx = svgEl("g", {}, pitch);             // one-off play banners
+})();
+
+// Players
+const mk = (cls, r, fill, label) => {
+  const g = svgEl("g", {}, G.layer);
+  const c = svgEl("circle", { r, fill, stroke: "rgba(4,12,24,.9)", "stroke-width": 2 }, g);
+  if (label) { const t = svgEl("text", { y: 4, "text-anchor": "middle", "font-size": 11, "font-weight": 800, fill: "#04101e" }, g); t.textContent = label; }
+  return { g, c, x: 500, y: P.cy, tx: 500, ty: P.cy, cls, ph: Math.random() * 6.28 };
+};
+const keeper = mk("team", 10, "var(--state)", "");
+const backs = [130, 220, 340, 430].map(() => mk("team", 10, "var(--state)", ""));
+const virgil = mk("team", 15, "var(--state)", "V");
+const market = [0, 1, 2, 3, 4].map(() => mk("market", 9, "#e8f3fb", ""));
+const ball = mk("ball", 7, "#ffd25a", "");
+for (const p of [keeper, ...backs, virgil]) p.c.setAttribute("filter", "url(#glow)");
+ball.c.setAttribute("filter", "url(#glow)"); G.layer.appendChild(ball.g);
+const sub = mk("team", 10, "var(--state)", "+"); sub.g.style.opacity = 0;
+const ref = mk("ref", 9, "#111", ""); ref.c.setAttribute("stroke", "#ffd25a"); ref.g.style.opacity = 0;
+
+let world = { state: "WAIT", score: null, play: null, demo: false, frozenT: 0 };
+let passT = 0;
+function setTargets(t) {
+  const st = world.state, s = world.score ?? 2.2;
+  const bx = SX(s), by = P.cy + Math.sin(t / 1900) * 90 + Math.sin(t / 830) * 20;
+  if (!world.play) { ball.tx = bx; ball.ty = by; }
+  const line = Math.min(SX(1.3), ball.x - 55);
+  const press = st === "REAL_DROP" ? 1 : st === "SUSPICIOUS" ? .35 : st === "FROZEN" ? 0 : .5;
+  keeper.tx = P.x0 + 18; keeper.ty = P.cy + clamp((ball.y - P.cy) * .25, -30, 30);
+  backs.forEach((b, i) => { b.tx = Math.max(P.x0 + 70, line - (i === 1 || i === 2 ? 0 : 18)); b.ty = [130, 225, 335, 430][i] + (ball.y - P.cy) * .25; });
+  if (!world.play || world.play.kind !== "DROP") {
+    virgil.tx = Math.max(P.x0 + 80, Math.min(ball.x - 34 - (1 - press) * 40, line + 40)); virgil.ty = ball.y + 14 * Math.sin(t / 700);
+  }
+  market.forEach((m, i) => {
+    const spread = [[18, -8], [70, -90], [70, 90], [150, -40], [170, 60]][i];
+    const k = 1 - press * .45;
+    m.tx = Math.min(P.x1 - 20, ball.x + spread[0] * k + 10); m.ty = clamp(ball.y + spread[1] * k, P.y0 + 15, P.y1 - 15);
+  });
+}
+function step(p, k, t, jitter) {
+  p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k;
+  const j = jitter ? Math.sin(t / 600 + p.ph) * jitter : 0;
+  p.g.setAttribute("transform", `translate(${p.x.toFixed(1)} ${(p.y + j).toFixed(1)})`);
+}
+
+// Pass lines while holding the line (possession among the backline).
+function passLine(a, b, color = "var(--state)") {
+  const l = svgEl("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: color, "stroke-width": 2, "stroke-dasharray": "6 6", opacity: .8 }, G.trails);
+  l.animate([{ strokeDashoffset: 60, opacity: .9 }, { strokeDashoffset: 0, opacity: 0 }], { duration: 1400, easing: "ease-out" }).onfinish = () => l.remove();
+}
+
+// Overlays: VAR monitor, referee + red card, banners
+function clearTop() { G.top.innerHTML = ""; }
+function banner(text, color, parent = G.top, y = 560) {
+  const g = svgEl("g", { transform: `translate(500 ${y})` }, parent);
+  const w = Math.max(240, text.length * 7.4 + 30);
+  svgEl("rect", { x: -w / 2, y: -17, width: w, height: 30, rx: 15, fill: "rgba(4,12,24,.75)", stroke: color }, g);
+  const t = svgEl("text", { y: 3, "text-anchor": "middle", fill: "#e8f3fb", "font-size": 12.5, "font-weight": 700, "letter-spacing": .5 }, g); t.textContent = text;
+  return g;
+}
+let overlayKey = "";
+function drawOverlays(v) {
+  const key = [world.state, world.demo, v.gapBps, (v.reasons ?? []).join()].join("|");
+  if (key === overlayKey) return;
+  overlayKey = key;
+  clearTop();
+  const st = world.state;
+  if (st === "SUSPICIOUS") {
+    const g = svgEl("g", { transform: "translate(500 150)" }, G.top);
+    const wit = [[-300, -95, "CHAINLINK"], [0, -105, "SAUCERSWAP"], [300, -95, "SUPRA"]];
+    for (const [x, y, n] of wit) {
+      const l = svgEl("line", { x1: x, y1: y, x2: 0, y2: 0, stroke: "#a78bfa", "stroke-width": 2, "stroke-dasharray": "5 6" }, g);
+      l.animate([{ strokeDashoffset: 44 }, { strokeDashoffset: 0 }], { duration: 900, iterations: Infinity });
+      svgEl("circle", { cx: x, cy: y, r: 5, fill: "#a78bfa" }, g);
+      const t = svgEl("text", { x, y: y - 9, "text-anchor": "middle", fill: "#d8ccff", "font-size": 10, "letter-spacing": 1 }, g); t.textContent = n;
+    }
+    svgEl("rect", { x: -70, y: -26, width: 140, height: 52, rx: 8, fill: "rgba(20,10,40,.85)", stroke: "#a78bfa", "stroke-width": 2, filter: "url(#glow)" }, g);
+    const t = svgEl("text", { y: -2, "text-anchor": "middle", fill: "#e9e2ff", "font-size": 16, "font-weight": 800, "letter-spacing": 4 }, g); t.textContent = "VAR";
+    const gap = v.gapBps == null ? "?" : (Number(big(v.gapBps)) / 100).toFixed(2) + "%";
+    const t2 = svgEl("text", { y: 16, "text-anchor": "middle", fill: "#cfc3ff", "font-size": 10.5 }, g); t2.textContent = `checking prices · gap ${gap}`;
+    g.animate([{ opacity: .75 }, { opacity: 1 }], { duration: 1200, iterations: Infinity, direction: "alternate" });
+  }
+  if (st === "FROZEN") {
+    const g = svgEl("g", { transform: "translate(500 170)" }, G.top);
+    const card = svgEl("rect", { x: -20, y: -30, width: 40, height: 58, rx: 5, fill: "#f43f5e", filter: "url(#glow)" }, g);
+    card.animate([{ transform: "translateY(30px) rotate(-25deg) scale(.4)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 700, easing: "cubic-bezier(.2,1.4,.4,1)" });
+    const t = svgEl("text", { y: 50, "text-anchor": "middle", fill: "#ffd0d8", "font-size": 13, "font-weight": 800, "letter-spacing": 3 }, g); t.textContent = "PLAY STOPPED";
+    const reasons = (v.reasons ?? []).find((r) => r.startsWith("RECOVER"));
+    if (reasons) { const r = svgEl("text", { y: 68, "text-anchor": "middle", fill: "#ffd0d8", "font-size": 11 }, g); r.textContent = reasons.replace("_", " ").toLowerCase() + " good checks"; }
+  }
+  if (world.demo) banner("DEMO DRILL · the pool's price is being faked on purpose", "#f0abfc");
+}
+
+// The rescue play: BENCH (a sub runs on and clears) or DROP DEEP (Virgil drops and clears).
+function playRescue(a, before, after) {
+  if (!a) return;
+  const kind = a.kind === "BENCH" ? "BENCH" : "DROP";
+  const from = SX(before ?? 1.25), to = SX(after ?? 1.6);
+  world.play = { kind, t0: performance.now(), from, to };
+  ball.tx = from; ball.ty = P.cy + 40; ball.x = from; ball.y = P.cy + 40;
+  const runner = kind === "BENCH" ? sub : virgil;
+  if (kind === "BENCH") { sub.x = SX(1.15) + 30; sub.y = P.y1 + 30; sub.g.style.opacity = 1; }
+  runner.tx = from - 16; runner.ty = P.cy + 40;
+  const hb = (Number(big(a.tinybars ?? "n:0")) / 1e8).toFixed(2);
+  const text = kind === "BENCH" ? `THE BENCH COMES ON · +${hb} HBAR collateral · ${(before ?? 0).toFixed(2)} → ${(after ?? 0).toFixed(2)}`
+    : `DROP DEEP · sold ${hb} HBAR to repay · ${(before ?? 0).toFixed(2)} → ${(after ?? 0).toFixed(2)}`;
+  $("comm").innerHTML = `<b>${kind === "BENCH" ? "Substitution!" : "Clearance!"}</b> ${esc(text.split(" · ").slice(1).join(" · "))}`;
+  setTimeout(() => { // the clearance: ball flies upfield
+    const arc = svgEl("path", { d: `M${from} ${P.cy + 40} Q${(from + to) / 2} ${P.cy - 140} ${to} ${P.cy}`, fill: "none", stroke: "#ffd25a", "stroke-width": 2.5, "stroke-dasharray": "8 8", filter: "url(#glow)" }, G.trails);
+    arc.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 3800, easing: "ease-in" }).onfinish = () => arc.remove();
+    world.play.kick = performance.now();
+    const b = banner(text, "#ffd25a", G.fx, 470); setTimeout(() => b.remove(), 4200);
+    radiate();
+  }, 1500);
+  setTimeout(() => { world.play = null; sub.g.style.opacity = 0; }, 4400);
+}
+
+let placed = false;
+function animatePitch(t) {
+  const st = world.state, frozen = st === "FROZEN";
+  setTargets(t);
+  if (!placed && world.state !== "WAIT") { // first real state: everyone takes their position at once
+    placed = true;
+    for (const p of [keeper, ...backs, virgil, ...market, ball]) { p.x = p.tx; p.y = p.ty; }
+    setTargets(t); for (const p of [...backs, virgil, ...market]) { p.x = p.tx; p.y = p.ty; }
+  }
+  const play = world.play;
+  if (play?.kick) { // ball along the clearance arc
+    const u = clamp((t - play.kick) / 1100, 0, 1), e = 1 - Math.pow(1 - u, 3);
+    ball.x = play.from + (play.to - play.from) * e; ball.y = (1 - e) * (1 - e) * (P.cy + 40) + 2 * (1 - e) * e * (P.cy - 140) + e * e * P.cy;
+    ball.tx = ball.x; ball.ty = ball.y;
+  }
+  const k = frozen ? .004 : st === "SUSPICIOUS" ? .02 : .06; // red card: play all but stops
+  for (const p of [keeper, ...backs, ...market]) step(p, k, t, frozen ? 0 : 2);
+  step(virgil, play ? .09 : k, t, frozen ? 0 : 1.5);
+  step(ball, play?.kick ? 1 : frozen ? .004 : .08, t, 0);
+  if (play?.kind === "BENCH" || sub.g.style.opacity === "1") step(sub, .07, t, 0);
+  // referee only on a red card
+  ref.g.style.opacity = frozen ? 1 : 0;
+  if (frozen) { ref.tx = 470; ref.ty = 235; step(ref, .05, t, 0); } else { ref.x = 500; ref.y = P.y1 + 40; }
+  for (const m of market) m.g.style.opacity = frozen ? .35 : 1;
+  // possession passes while calm
+  if (st === "CALM" && !play && t - passT > 2200) {
+    passT = t; const a = backs[Math.floor(Math.random() * 4)], b = Math.random() < .5 ? virgil : backs[Math.floor(Math.random() * 4)];
+    if (a !== b) passLine(a, b);
+  }
+  // pressure: the market's runs at goal
+  if (st === "REAL_DROP" && !play && t - passT > 1500) { passT = t; const m = market[Math.floor(Math.random() * 5)]; passLine(m, { x: m.x - 120, y: m.y + (Math.random() - .5) * 80 }, "rgba(232,243,251,.7)"); }
+}
+
+// ── Main animation loop ──────────────────────────────────────────────
+function frame(t) { drawHead(t); animatePitch(t); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+
+// ── Status ───────────────────────────────────────────────────────────
+let currentReview = null, lastState = null, lastTx = null, lastPlay = null, firstLoad = true;
+const SAY = {
+  CALM: "I'm holding the line. Prices agree and your loan is safe.",
+  REAL_DROP: "The price really dropped. I'm bringing collateral to protect your loan.",
+  SUSPICIOUS: "Something's off with the prices. I won't sell — I'm checking before I act.",
+  FROZEN: "The pool's price looks broken. I've stopped myself until it's trustworthy again.",
+};
 async function refresh() {
   let data;
   try { data = await (await fetch("/api/status")).json(); } catch { $("updated").textContent = "server unreachable"; return; }
   const st = data.status;
-  if (!st) { $("updated").textContent = "agent not running yet (start: npm run virgil)"; return; }
+  if (!st) { $("updated").textContent = "agent not running (npm run virgil)"; return; }
   const [user, w] = Object.entries(st.wallets)[0] ?? [];
   if (!w) return;
-  const v = w.verdict ?? {};
-  const [label, color] = BRAND[v.state] ?? [v.state ?? "—", "var(--muted)"];
-  $("state").textContent = label; $("state").style.background = color;
+  lastWallet = w;
+  const v = w.verdict ?? {}, S = stOf(v.state);
+  const stale = data.serverTime - st.updatedAt;
+
+  // State → colour, card, head, pitch
+  if (v.state !== lastState) {
+    document.documentElement.style.setProperty("--state", S.color);
+    const rec = (v.reasons ?? []).find((r) => r.startsWith("RECOVER"));
+    presentCard(v.state, rec ? rec.replaceAll("_", " ").toLowerCase() : null);
+    wakeHead(v.state === "CALM" || !v.state ? null : S.color);
+    if (lastState !== null) radiate();
+    lastState = v.state;
+  }
+  world.state = v.state ?? "WAIT"; world.demo = !!v.demoMode;
+  const sc = big(v.score);
+  world.score = sc === null ? null : sc === MAX ? 2.2 : Number(sc) / 1e18;
+  drawOverlays(v);
+
   $("demo").hidden = !v.demoMode;
   $("wallet").textContent = `wallet ${st.walletIds?.[user] ?? user.slice(0, 10) + "…"}`;
   $("mode").textContent = st.mode === "LIVE" ? "LIVE" : "DRY RUN";
-  const ago = data.serverTime - st.updatedAt;
-  $("updated").textContent = `updated ${ago}s ago`;
+  $("updated").textContent = stale > 120 ? `agent idle · last check ${age(stale).replace(" old", "")} ago` : `updated ${stale}s ago`;
+  $("say").textContent = stale > 1800 ? "I'm asleep — start the agent and I'll get back to defending." : (SAY[v.state] ?? "Warming up…");
 
   // Score
-  const sc = big(v.score);
-  const score = sc === null ? null : sc === MAX ? null : Number(sc) / 1e18;
+  const score = sc === null || sc === MAX ? null : Number(sc) / 1e18;
   $("score").textContent = sc === MAX ? "no debt" : score === null ? "—" : score.toFixed(4);
-  $("needle").setAttribute("x2", pt(score ?? HI, 80)[0]); $("needle").setAttribute("y2", pt(score ?? HI, 80)[1]);
+  $("needle").style.transform = `rotate(${90 - ang(score ?? HI) * 180 / Math.PI}deg)`;
   const ref = n18(v.refScore);
   $("scoreSub").textContent = `pool score · reference ${ref == null ? "—" : ref.toFixed(4)} · band ${v.band ?? "—"}`;
 
-  // The Bench: the borrower's prepaid rescue buffer (SPEC §2). Recommended ≥ 0.75 × debt.
+  // Bars: the Bench, the borrow limit, the reference
   const L = w.loan;
+  const bar = (k, frac, val, tipText, warn) => `<div class="bar" data-tip="${esc(tipText)}"><span class="k">${k}</span>
+    <div class="track"><div class="fill ${warn ? "warn" : ""}" style="width:${clamp(frac ?? 0, 0, 1) * 100}%"></div></div><span>${val}</span></div>`;
   if (L?.ok) {
-    const benchH = Number(big(L.benchTinybars ?? "n:0")) / 1e8;
-    const price = n18(L.poolPrice);
-    const debtUsd = Number(big(L.debtUsdc)) / 1e6;
-    const recH = price ? (0.75 * debtUsd) / price : 0;
-    const perRescueH = price ? (0.4375 * debtUsd) / price : 0; // a normal rescue, 1.25 → 1.6
-    if (debtUsd === 0) $("bench").innerHTML = `Bench ${benchH.toFixed(2)} HBAR · no debt to protect`;
-    else $("bench").innerHTML = `Bench <b>${benchH.toFixed(2)} HBAR</b> · recommended ≥ ${Math.ceil(recH)} HBAR · ` +
-      `covers ≈ ${perRescueH ? Math.floor(benchH / perRescueH) : 0} normal rescue(s)` +
-      (benchH < recH ? ' · <span class="warn">top up recommended</span>' : ' · <span class="ok">✔</span>');
+    const benchH = Number(big(L.benchTinybars ?? "n:0")) / 1e8, price = n18(L.poolPrice), debtUsd = Number(big(L.debtUsdc)) / 1e6;
+    const avail = Number(big(L.availableBorrowUsdc ?? "n:0")) / 1e6;
+    const recH = price ? (0.75 * debtUsd) / price : 0, perRescueH = price ? (0.4375 * debtUsd) / price : 0;
+    const covers = perRescueH ? Math.floor(benchH / perRescueH) : 0;
+    $("bars").innerHTML =
+      bar("The Bench", recH ? benchH / recH : 1, `${benchH.toFixed(0)} / ${Math.ceil(recH)} HBAR`,
+        `Your prepaid rescue buffer. Recommended ≥ ${Math.ceil(recH)} HBAR (0.75 × debt). Covers ≈ ${covers} normal rescue(s).`, recH && benchH < recH) +
+      bar("Borrow used", debtUsd + avail ? debtUsd / (debtUsd + avail) : 0, `$${debtUsd.toFixed(2)}`, `USDC debt; $${avail.toFixed(2)} more could be borrowed.`) +
+      bar("Reference", ref ? ref / 2 : 0, ref ? ref.toFixed(2) : "—", "Health score at the SaucerSwap price — a second opinion.");
+    G.benchText.textContent = `THE BENCH · ${benchH.toFixed(0)} HBAR`;
+    G.benchDots.innerHTML = Array.from({ length: Math.min(covers, 4) }, (_, i) => `<circle cx="${i * 12}" r="4" fill="${S.color}"/>`).join("");
   }
 
-  // Prices
-  const p = w.prices ?? {};
-  const show = (r, pid, aid) => {
-    $(pid).textContent = r?.ok ? usd(n18(r.price)) : "unavailable";
-    $(pid).className = "num " + (r?.ok ? "" : "bad");
-    $(aid).textContent = r?.ok ? age(Number(big(r.ageSec))) : (r?.error ?? "").slice(0, 40);
-  };
-  show(p.protocol, "pChain", "aChain"); show(p.reference, "pSauce", "aSauce"); show(p.supra, "pSupra", "aSupra");
-  const gap = v.gapBps == null ? null : Number(big(v.gapBps)) / 100;
-  $("gap").innerHTML = gap == null ? "Gap: can't measure (reference unavailable)"
-    : `Gap ${gap.toFixed(2)}% — ` + (gap <= 2 ? '<span class="ok">agree (≤ 2%)</span>' : gap <= 10 ? '<span class="warn">VAR Check (2–10%)</span>' : '<span class="bad">Red Card (> 10%)</span>');
-  $("reasons").textContent = (v.reasons ?? []).length ? "Codes: " + v.reasons.join(", ") : "";
+  // Prices + stats
+  renderPrices(w.prices ?? {}, v);
+  renderStats(w);
 
   // Decision / action
   const d = w.decision ?? {};
-  $("decision").textContent = `${d.decision ?? "—"} · ${d.reason ?? ""}`;
+  $("decision").textContent = d.decision ?? "—";
+  $("decision").style.color = d.decision === "EXECUTE" ? S.color : "";
+  $("decisionWhy").textContent = (d.reason ?? "").replaceAll("_", " ").toLowerCase();
   const a = w.action;
   $("action").innerHTML = a?.sent
-    ? `${a.kind} ${(Number(big(a.tinybars)) / 1e8).toFixed(2)} HBAR · score → ${(n18(a.scoreAfter) ?? 0).toFixed(4)} · <a target="_blank" href="https://hashscan.io/testnet/transaction/${a.txHash}">tx ↗</a>`
-    : a ? `${a.kind} planned (dry run)` : "";
-  $("alerts").textContent = (w.alerts ?? []).length ? "Alerts: " + w.alerts.join(", ") : "";
+    ? `${a.kind === "BENCH" ? "Bench" : "Drop Deep"} · ${(Number(big(a.tinybars)) / 1e8).toFixed(2)} HBAR · health → <b>${(n18(a.scoreAfter) ?? 0).toFixed(4)}</b> · <a target="_blank" rel="noopener" href="https://hashscan.io/testnet/transaction/${esc(a.txHash)}">tx ↗</a>`
+    : a ? `${esc(a.kind)} planned (dry run)` : "";
+  $("alerts").innerHTML = (w.alerts ?? []).map((x) => `<span class="chip">⚠ ${esc(x.replaceAll("_", " ").toLowerCase())}</span>`).join("");
+
+  // Commentary + clock
+  if (!world.play) $("comm").innerHTML = `<b>${S.name}</b> · ${esc(SAY[v.state] ?? "waiting…")}`;
+  const next = st.intervals ? ({ CALM: st.intervals.calm, REAL_DROP: st.intervals.pressure, SUSPICIOUS: st.intervals.pressure, FROZEN: st.intervals.frozen })[v.state] : null;
+  $("clock").textContent = `health ${score == null ? (sc === MAX ? "no debt" : "—") : score.toFixed(2)}${next ? ` · checks every ${next >= 60 ? next / 60 + " min" : next + " s"}` : ""}`;
+
+  // A new rescue → play it on the pitch.
+  if (a?.sent && a.txHash) {
+    lastPlay = { a, before: score, after: n18(a.scoreAfter) };
+    if (!firstLoad && a.txHash !== lastTx) playRescue(a, score, n18(a.scoreAfter));
+    lastTx = a.txHash;
+  }
+  firstLoad = false;
 
   // VAR Review
   const r = w.review;
   currentReview = r && r.status === "PENDING" ? r : null;
-  $("reviewCard").hidden = !currentReview;
+  $("review").hidden = !currentReview;
   if (currentReview) {
     const left = r.expiresAt - data.serverTime;
     const g = r.gapBps == null ? "unknown" : (Number(big(r.gapBps)) / 100).toFixed(2) + "%";
-    const why = r.state === "SUSPICIOUS" ? `Prices don't fully check out (gap ${g}).` : "The amount is above the automatic limit.";
+    const why = r.state === "SUSPICIOUS" ? `The witnesses disagree (gap ${g}).` : "The amount is above the automatic limit.";
     $("reviewText").textContent = `${why} Virgil asks to ${r.kind === "BENCH" ? "add" : "sell"} ` +
       `${(Number(big(r.tinybars)) / 1e8).toFixed(2)} HBAR (~${usd(n18(r.amountUsd), 2)}) to protect the loan.`;
     $("reviewTimer").textContent = left > 0 ? `expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "expired";
@@ -228,10 +866,15 @@ async function refresh() {
     ["Max per action", usd(n18(R.maxPerActionUsd), 0)], ["Max per day (rolling 24 h)", usd(n18(R.maxPerDayUsd), 0)],
     ["VAR Review above", usd(n18(R.reviewAboveUsd), 0)], ["Review timeout", `${R.reviewTimeoutSec / 60} min`],
     ["Cooldown", `${R.cooldownSec} s`], ["Max slippage", `${Number(big(R.maxSlippageBps)) / 100}%`],
-  ].map(([k, val]) => `<tr><td>${k}</td><td class="num">${val}</td></tr>`).join("");
-  $("topic").textContent = data.topicId ? `· HCS ${data.topicId}` : "";
+  ].map(([k, val]) => `<div class="rule"><span class="muted">${k}</span><b>${val}</b></div>`).join("");
+  $("topic").textContent = data.topicId ? `HCS ${data.topicId}` : "";
   $("drillCard").hidden = !data.drillsEnabled;
 }
+
+$("replay").onclick = () => {
+  if (lastPlay) playRescue(lastPlay.a, lastPlay.before ?? 1.25, lastPlay.after);
+  else $("comm").innerHTML = "<b>No rescue yet</b> · nothing to replay";
+};
 
 async function decide(decision) {
   if (!currentReview) return;
@@ -243,18 +886,21 @@ async function decide(decision) {
 $("approve").onclick = () => decide("approve");
 $("reject").onclick = () => decide("reject");
 
-// ── Match Report feed (from Hedera mirror node via the server) ───────
+// ── Match Report feed (Hedera mirror node via the server) ─────────────
 async function feed() {
   try {
     const { items } = await (await fetch("/api/reports")).json();
-    $("feed").innerHTML = items.length ? items.map(({ seq, body }) => {
-      if (!body) return "";
-      const [label, color] = BRAND[body.state] ?? [body.state, "var(--muted)"];
-      const tx = body.tx ? ` · <a target="_blank" href="https://hashscan.io/testnet/transaction/${body.tx}">tx ↗</a>` : "";
-      return `<li><span class="muted">#${seq} · ${body.time.slice(11, 19)} UTC</span><br>` +
-        `<span class="tag" style="color:${color}">${label}</span> ${body.reason}` +
-        `${body.demoMode ? ' <span class="badge demo">DEMO</span>' : ""}` +
-        `<br><span class="muted">${body.action} · approval ${body.approval}${body.amountUsd ? " · $" + body.amountUsd : ""}</span>${tx}</li>`;
+    const mine = items.filter((i) => i.body);
+    feedCounts = { n: mine.length, rescues: mine.filter((i) => i.body.action && i.body.action !== "NONE").length,
+      vars: mine.filter((i) => i.body.state === "SUSPICIOUS").length, reds: mine.filter((i) => i.body.state === "FROZEN").length };
+    if (lastWallet) renderStats(lastWallet);
+    $("feed").innerHTML = mine.length ? mine.map(({ seq, body }) => {
+      const s = stOf(body.state);
+      const tx = body.tx ? ` · <a target="_blank" rel="noopener" href="https://hashscan.io/testnet/transaction/${esc(body.tx)}">tx ↗</a>` : "";
+      return `<li style="--c:${s.color}"><span class="when">#${seq} · ${esc(String(body.time ?? "").slice(11, 19))} UTC</span>` +
+        `${body.demoMode ? ' <span class="chip demo" style="padding:1px 7px;font-size:10px">DEMO</span>' : ""}<br>` +
+        `<span class="tag" style="color:${s.color}">${s.name}</span>${esc(body.reason)}` +
+        `<br><span class="when">${esc(body.action)} · approval ${esc(body.approval)}${body.amountUsd ? " · $" + esc(body.amountUsd) : ""}${tx}</span></li>`;
     }).join("") : '<li class="muted">No Match Reports yet.</li>';
   } catch { $("feed").innerHTML = '<li class="muted">Mirror node unreachable.</li>'; }
 }
@@ -267,7 +913,7 @@ document.querySelectorAll("#drillCard button").forEach((b) => b.onclick = async 
   document.querySelectorAll("#drillCard button").forEach((x) => (x.disabled = true));
   $("drillMsg").textContent = "Sending testnet transaction…";
   const r = await post("/api/drill", { mode: b.dataset.mode, param: Number(b.dataset.param ?? 0) });
-  $("drillMsg").innerHTML = r.ok ? `Set ${b.dataset.mode} · <a target="_blank" href="https://hashscan.io/testnet/transaction/${r.txHash}">tx ↗</a>` : `Failed: ${r.error}`;
+  $("drillMsg").innerHTML = r.ok ? `Set ${esc(b.dataset.mode)} · <a target="_blank" rel="noopener" href="https://hashscan.io/testnet/transaction/${esc(r.txHash)}">tx ↗</a>` : `Failed: ${esc(r.error)}`;
   document.querySelectorAll("#drillCard button").forEach((x) => (x.disabled = false));
 });
 

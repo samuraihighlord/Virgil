@@ -68,6 +68,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       return send(res, 200, fs.readFileSync(path.join(__dirname, "public/index.html"), "utf8"), "text/html; charset=utf-8");
     }
+    // Static assets (wordmark, head sprite): a fixed folder, plain file names only.
+    const asset = req.method === "GET" && url.pathname.match(/^\/assets\/([\w-]+\.(png|webp|json))$/);
+    if (asset) {
+      const file = path.join(__dirname, "public/assets", asset[1]);
+      if (!fs.existsSync(file)) return send(res, 404, { error: "not found" });
+      const type = { png: "image/png", webp: "image/webp", json: "application/json" }[asset[2]];
+      res.writeHead(200, { "Content-Type": type, "Cache-Control": "max-age=3600" });
+      return res.end(fs.readFileSync(file));
+    }
     if (req.method === "GET" && url.pathname === "/api/status") {
       const status = readStatus();
       return send(res, 200, { status, drillsEnabled: DRILLS, topicId: config.hcsTopicId, rules: RULES,
